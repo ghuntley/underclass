@@ -443,6 +443,19 @@ async fn run(state: Arc<AppState>, req: Request, surface: Surface) -> Response {
             .and_then(|v| v.as_str())
             .unwrap_or_default(),
     );
+    // A model no backend lists on this surface is unknown: say so instead of routing it
+    // to a fallback backend, where it would surface as a quota error.
+    if !model.is_empty() && !state.pool.lock().unwrap().lists_model(&model, surface) {
+        return attach_request_id(
+            error_response(
+                StatusCode::NOT_FOUND,
+                &format!("model not found: {model}"),
+                "model_not_found",
+            ),
+            &request_id,
+        );
+    }
+
     let sticky = match surface {
         Surface::Anthropic => crate::claude::sticky_key(&client_headers, &body),
         Surface::OpenAI => extract_sticky_key(&body, session_header.as_deref()),
@@ -1257,7 +1270,12 @@ fn push_log(
 
 pub async fn models(State(state): State<Arc<AppState>>) -> Response {
     let mut merged: std::collections::BTreeMap<String, Value> = Default::default();
+    // A backend is advertised only while it has a healthy account.
+    let accounts = state.store.list_accounts();
     for backend in BackendId::all() {
+        if !accounts.iter().any(|a| a.backend == backend && a.healthy()) {
+            continue;
+        }
         for m in state.store.catalog(backend) {
             let entry = serde_json::json!({
                 "id": m.id,

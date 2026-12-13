@@ -386,6 +386,17 @@ impl Backend for CodexBackend {
     fn prepare_body(&self, body: &mut Value) {
         if let Some(obj) = body.as_object_mut() {
             obj.insert("store".to_string(), Value::Bool(false));
+            // Codex rejects `role: "system"` input items ("System messages are not allowed");
+            // clients such as OpenClaw send them, and `developer` is the accepted equivalent.
+            if let Some(Value::Array(items)) = obj.get_mut("input") {
+                for item in items {
+                    if let Some(item) = item.as_object_mut()
+                        && item.get("role").and_then(Value::as_str) == Some("system")
+                    {
+                        item.insert("role".to_string(), Value::String("developer".to_string()));
+                    }
+                }
+            }
         }
     }
 
@@ -432,23 +443,77 @@ impl Backend for CodexBackend {
     }
 }
 
+/// The Codex CLI version the models endpoint uses to decide which models to list.
+const MODELS_CLIENT_VERSION: &str = "1.0.0";
+
+/// Fetches the models the Codex subscription currently offers, as listed by
+/// `GET /backend-api/codex/models`. Only models with `visibility: "list"` are kept.
+/// An empty result means the response was unusable; callers keep the previous catalog.
+pub async fn fetch_catalog(
+    client: &reqwest::Client,
+    account: &Account,
+    token: &str,
+) -> Result<Vec<crate::models::ModelInfo>, String> {
+    let base = codex_endpoint();
+    let url = format!(
+        "{}/models?client_version={MODELS_CLIENT_VERSION}",
+        base.trim_end_matches('/').trim_end_matches("/responses")
+    );
+    let mut req = client
+        .get(url)
+        .bearer_auth(token)
+        .header("originator", "codex_cli_rs")
+        .header(reqwest::header::USER_AGENT, USER_AGENT);
+    if let Some(id) = &account.account_id {
+        req = req.header("ChatGPT-Account-Id", id);
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("codex models: HTTP {}", resp.status().as_u16()));
+    }
+    let body: Value = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(parse_models_response(&body))
+}
+
+pub fn parse_models_response(body: &Value) -> Vec<crate::models::ModelInfo> {
+    let Some(items) = body.get("models").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter(|m| m.get("visibility").and_then(Value::as_str) == Some("list"))
+        // GPT-5.x models are superseded; the subscription still lists them, clients should not see them.
+        .filter(|m| {
+            !m.get("slug")
+                .and_then(Value::as_str)
+                .is_some_and(|s| s.starts_with("gpt-5"))
+        })
+        .filter_map(|m| {
+            let id = m
+                .get("slug")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())?;
+            let context = m.get("context_window").and_then(Value::as_i64).unwrap_or(0);
+            Some(crate::models::ModelInfo {
+                id: id.to_string(),
+                name: m
+                    .get("display_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(id)
+                    .to_string(),
+                context,
+                input: context,
+                output: 0,
+            })
+        })
+        .collect()
+}
+
 pub fn default_catalog() -> Vec<crate::models::ModelInfo> {
     let entries: &[(&str, &str, i64, i64, i64)] = &[
-        ("gpt-5.4", "GPT-5.4", 400_000, 272_000, 128_000),
-        ("gpt-5.4-mini", "GPT-5.4 Mini", 400_000, 272_000, 128_000),
-        (
-            "gpt-5.3-codex-spark",
-            "GPT-5.3 Codex Spark",
-            400_000,
-            272_000,
-            128_000,
-        ),
-        ("gpt-5.5", "GPT-5.5", 400_000, 272_000, 128_000),
-        ("gpt-5.6-sol", "GPT-5.6 Sol", 400_000, 272_000, 128_000),
-        ("gpt-5.6-terra", "GPT-5.6 Terra", 400_000, 272_000, 128_000),
-        ("gpt-5.6-luna", "GPT-5.6 Luna", 400_000, 272_000, 128_000),
-        ("gpt-6-astra", "GPT-6 Astra", 400_000, 272_000, 128_000),
-        ("gpt-6-sol", "GPT-6 Sol", 1_050_000, 922_000, 128_000),
+        ("gpt-6.3-astra", "GPT-6.3 Astra", 272_000, 272_000, 128_000),
+        ("gpt-6.2-sol", "GPT-6.2 Sol", 500_000, 500_000, 128_000),
+        ("gpt-6.2-astra", "GPT-6.2 Astra", 272_000, 272_000, 128_000),
     ];
     entries
         .iter()
@@ -467,6 +532,38 @@ pub fn default_catalog() -> Vec<crate::models::ModelInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_models_response_keeps_listed_models_only() {
+        let body = serde_json::json!({"models": [
+            {"slug": "gpt-6.3-astra", "visibility": "list", "display_name": "GPT-6.3-Astra", "context_window": 272000},
+            {"slug": "gpt-reserve", "visibility": "hide"},
+            {"slug": "gpt-5.6-sol", "visibility": "list"},
+            {"slug": "", "visibility": "list"}
+        ]});
+        let models = parse_models_response(&body);
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "gpt-6.3-astra");
+        assert_eq!(models[0].context, 272000);
+        assert!(parse_models_response(&serde_json::json!({"models": []})).is_empty());
+    }
+
+    #[test]
+    fn system_input_items_become_developer() {
+        let backend = CodexBackend {
+            cooldown_ms: 30_000,
+        };
+        let mut body = serde_json::json!({
+            "input": [
+                {"type": "message", "role": "system", "content": "Terse."},
+                {"type": "message", "role": "user", "content": "ok?"}
+            ]
+        });
+        backend.prepare_body(&mut body);
+        assert_eq!(body["input"][0]["role"], "developer");
+        assert_eq!(body["input"][1]["role"], "user");
+        assert_eq!(body["store"], false);
+    }
 
     #[test]
     fn quota_body_deadline_outlasts_short_header() {
@@ -558,14 +655,9 @@ mod tests {
     }
 
     #[test]
-    fn default_catalog_includes_gpt_6_sol_limits() {
-        let model = default_catalog()
-            .into_iter()
-            .find(|model| model.id == "gpt-6-sol")
-            .expect("gpt-6-sol must be in the default catalog");
-        assert_eq!(model.context, 1_050_000);
-        assert_eq!(model.input, 922_000);
-        assert_eq!(model.output, 128_000);
+    fn default_catalog_lists_current_models_only() {
+        let ids: Vec<String> = default_catalog().into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra"]);
     }
 
     #[test]

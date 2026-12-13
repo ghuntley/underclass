@@ -102,6 +102,19 @@ impl PoolCore {
         out
     }
 
+    /// Whether any backend that serves `surface` lists `model` in its catalog. A surface whose
+    /// backends have no catalog at all lists everything, so an unseeded catalog never rejects.
+    pub fn lists_model(&self, model: &str, surface: Surface) -> bool {
+        let backends: Vec<BackendId> = BackendId::all()
+            .into_iter()
+            .filter(|b| self.serves_surface(*b, surface))
+            .collect();
+        let unseeded = backends
+            .iter()
+            .all(|b| self.catalog.get(b).is_none_or(|set| set.is_empty()));
+        unseeded || backends.iter().any(|b| self.serves(*b, model))
+    }
+
     /// Whether a backend can serve the given request surface at all.
     pub fn serves_surface(&self, backend: BackendId, surface: Surface) -> bool {
         self.surfaces
@@ -645,6 +658,21 @@ mod tests {
             .select(0, Some("k3"), "claude-unknown-model", Surface::Anthropic)
             .unwrap();
         assert_eq!(unknown.backend, BackendId::Claude);
+    }
+
+    #[test]
+    fn lists_model_checks_catalogs_of_the_surface() {
+        let core = core_with(&[
+            (BackendId::Codex, &["gpt-6.3-astra"], &["codex-a"]),
+            (BackendId::Claude, &["claude-opus-5-5"], &["claude-a"]),
+        ]);
+        assert!(core.lists_model("gpt-6.3-astra", Surface::OpenAI));
+        assert!(!core.lists_model("gpt-9.9-nonexistent", Surface::OpenAI));
+        assert!(!core.lists_model("claude-opus-5-5", Surface::OpenAI));
+        assert!(core.lists_model("claude-opus-5-5", Surface::Anthropic));
+        // No catalog at all on the surface: nothing is rejected.
+        let empty = core_with(&[(BackendId::Codex, &[], &["codex-a"])]);
+        assert!(empty.lists_model("anything", Surface::OpenAI));
     }
 
     #[test]

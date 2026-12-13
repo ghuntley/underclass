@@ -901,6 +901,20 @@ pub fn parse_models_response(body: &Value) -> Vec<ModelInfo> {
             output,
         });
     }
+    // Retired or deprecated on the Claude API (model deprecations page, Dec 2026).
+    out.retain(|m| {
+        !matches!(
+            m.id.as_str(),
+            "claude-opus-4-5-20251101"
+                | "claude-opus-4-5"
+                | "claude-sonnet-4-5-20250929"
+                | "claude-sonnet-4-5"
+                | "claude-opus-4-1-20250805"
+                | "claude-opus-4-20250514"
+                | "claude-sonnet-4-20250514"
+                | "claude-mythos-preview"
+        )
+    });
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
 }
@@ -928,35 +942,10 @@ pub async fn fetch_catalog(
 /// The static catalog seed, used until the live catalog is fetched.
 pub fn default_catalog() -> Vec<ModelInfo> {
     let entries: &[(&str, &str, i64, i64)] = &[
-        ("claude-haiku-5-5", "Claude Haiku 5.5", 1_000_000, 128_000),
-        ("claude-sonnet-5-5", "Claude Sonnet 5.5", 1_000_000, 128_000),
+        ("claude-fable-5-2", "Claude Fable 5.2", 1_000_000, 128_000),
         ("claude-opus-5-5", "Claude Opus 5.5", 1_000_000, 128_000),
-        ("claude-fable-5-1", "Claude Fable 5.1", 1_000_000, 128_000),
-        ("claude-opus-5", "Claude Opus 5", 1_000_000, 128_000),
-        ("claude-sonnet-5", "Claude Sonnet 5", 1_000_000, 128_000),
-        ("claude-fable-5", "Claude Fable 5", 1_000_000, 128_000),
-        ("claude-opus-4-8", "Claude Opus 4.8", 1_000_000, 128_000),
-        ("claude-opus-4-7", "Claude Opus 4.7", 1_000_000, 128_000),
-        ("claude-sonnet-4-6", "Claude Sonnet 4.6", 1_000_000, 128_000),
-        ("claude-opus-4-6", "Claude Opus 4.6", 1_000_000, 128_000),
-        (
-            "claude-opus-4-5-20251101",
-            "Claude Opus 4.5",
-            200_000,
-            64_000,
-        ),
-        (
-            "claude-haiku-4-5-20251001",
-            "Claude Haiku 4.5",
-            200_000,
-            64_000,
-        ),
-        (
-            "claude-sonnet-4-5-20250929",
-            "Claude Sonnet 4.5",
-            200_000,
-            64_000,
-        ),
+        ("claude-sonnet-5-5", "Claude Sonnet 5.5", 1_000_000, 128_000),
+        ("claude-haiku-5-5", "Claude Haiku 5.5", 1_000_000, 128_000),
     ];
     entries
         .iter()
@@ -1520,16 +1509,18 @@ mod tests {
             "data": [
                 {"id": "claude-haiku-5-5", "display_name": "Claude Haiku 5.5", "max_input_tokens": 1000000, "max_tokens": 128000},
                 {"id": "no-limits", "display_name": "Nope"},
-                {"id": "claude-opus-4-5-20251101", "display_name": "Claude Opus 4.5", "max_input_tokens": 200000, "max_tokens": 64000}
+                {"id": "claude-opus-4-5-20251101", "display_name": "Claude Opus 4.5", "max_input_tokens": 200000, "max_tokens": 64000},
+                {"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "max_input_tokens": 1000000, "max_tokens": 128000}
             ]
         });
         let models = parse_models_response(&body);
+        // The deprecated Opus 4.5 is dropped.
         assert_eq!(models.len(), 2);
         assert_eq!(models[0].id, "claude-haiku-5-5");
         assert_eq!(models[0].context, 1_000_000);
         assert_eq!(models[0].output, 128_000);
-        assert_eq!(models[1].id, "claude-opus-4-5-20251101");
-        assert_eq!(models[1].input, 200_000);
+        assert_eq!(models[1].id, "claude-opus-5-5");
+        assert_eq!(models[1].input, 1_000_000);
     }
 
     #[test]

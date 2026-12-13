@@ -264,6 +264,7 @@ async fn async_serve(bind_override: Option<String>) -> Result<(), Box<dyn std::e
         });
     }
 
+    refresh_codex_catalog_on_boot(&state).await;
     refresh_copilot_catalogs_on_boot(&state).await;
     refresh_claude_catalogs_on_boot(&state).await;
     refresh_identities_on_boot(&state).await;
@@ -478,6 +479,34 @@ fn seed_catalog(
 ) {
     if store.catalog(backend).is_empty() {
         store.set_catalog(backend, &defaults);
+    }
+}
+
+/// Refreshes the Codex model catalog from the Codex models endpoint, so `/v1/models`
+/// lists what the subscription currently offers instead of the seeded defaults.
+async fn refresh_codex_catalog_on_boot(state: &Arc<proxy::AppState>) {
+    let accounts: Vec<models::Account> = state
+        .store
+        .list_accounts()
+        .into_iter()
+        .filter(|a| a.backend == models::BackendId::Codex)
+        .collect();
+    for account in accounts {
+        let Ok(token) = state.tokens.access_token(&account).await else {
+            continue;
+        };
+        if let Ok(catalog) = codex::fetch_catalog(&state.client, &account, &token).await
+            && !catalog.is_empty()
+        {
+            state.store.set_catalog(models::BackendId::Codex, &catalog);
+            let ids: Vec<String> = catalog.iter().map(|m| m.id.clone()).collect();
+            state
+                .pool
+                .lock()
+                .unwrap()
+                .set_catalog(models::BackendId::Codex, ids);
+            break;
+        }
     }
 }
 

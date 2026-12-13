@@ -451,11 +451,9 @@ impl Backend for CopilotBackend {
 
 pub fn fallback_catalog() -> Vec<ModelInfo> {
     let entries: &[(&str, &str, i64)] = &[
-        ("gpt-4.1", "GPT-4.1", 1_000_000),
-        ("gpt-5.4", "GPT-5.4", 400_000),
-        ("gpt-5.4-mini", "GPT-5.4 Mini", 400_000),
-        ("gpt-5.4-nano", "GPT-5.4 Nano", 400_000),
-        ("gpt-5.5", "GPT-5.5", 400_000),
+        ("gpt-6.3-astra", "GPT-6.3 Astra", 272_000),
+        ("gpt-6.2-sol", "GPT-6.2 Sol", 500_000),
+        ("gpt-6.2-astra", "GPT-6.2 Astra", 272_000),
     ];
     entries
         .iter()
