@@ -386,6 +386,9 @@ impl Backend for CodexBackend {
     fn prepare_body(&self, body: &mut Value) {
         if let Some(obj) = body.as_object_mut() {
             obj.insert("store".to_string(), Value::Bool(false));
+            // Codex only answers streamed requests ("Stream must be set to true"); clients that
+            // asked for a non-stream response get the aggregated result instead.
+            obj.insert("stream".to_string(), Value::Bool(true));
             // Codex rejects `role: "system"` input items ("System messages are not allowed");
             // clients such as OpenClaw send them, and `developer` is the accepted equivalent.
             if let Some(Value::Array(items)) = obj.get_mut("input") {
@@ -527,6 +530,320 @@ pub fn default_catalog() -> Vec<crate::models::ModelInfo> {
             },
         )
         .collect()
+}
+
+/// Rewrites a Chat Completions request body into the Responses API shape Codex accepts.
+/// System messages become developer input items.
+pub fn chat_to_responses(body: &mut Value) {
+    let Some(obj) = body.as_object_mut() else {
+        return;
+    };
+    let Some(Value::Array(messages)) = obj.remove("messages") else {
+        return;
+    };
+    let mut input = Vec::new();
+    for msg in messages {
+        let role = msg.get("role").and_then(Value::as_str).unwrap_or("user");
+        let role = if role == "system" { "developer" } else { role };
+        let text = match msg.get("content") {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Array(parts)) => parts
+                .iter()
+                .filter_map(|p| p.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        };
+        if role == "tool" {
+            input.push(serde_json::json!({
+                "type": "function_call_output",
+                "call_id": msg.get("tool_call_id").and_then(Value::as_str).unwrap_or(""),
+                "output": text,
+            }));
+            continue;
+        }
+        let kind = if role == "assistant" {
+            "output_text"
+        } else {
+            "input_text"
+        };
+        input.push(serde_json::json!({
+            "type": "message",
+            "role": role,
+            "content": [{"type": kind, "text": text}],
+        }));
+        if let Some(Value::Array(calls)) = msg.get("tool_calls") {
+            for call in calls {
+                input.push(serde_json::json!({
+                    "type": "function_call",
+                    "call_id": call.get("id").and_then(Value::as_str).unwrap_or(""),
+                    "name": call.pointer("/function/name").and_then(Value::as_str).unwrap_or(""),
+                    "arguments": call.pointer("/function/arguments").and_then(Value::as_str).unwrap_or("{}"),
+                }));
+            }
+        }
+    }
+    obj.insert("input".to_string(), Value::Array(input));
+    for key in [
+        "stream_options",
+        "frequency_penalty",
+        "presence_penalty",
+        "stop",
+        "n",
+    ] {
+        obj.remove(key);
+    }
+    if let Some(max) = obj
+        .remove("max_tokens")
+        .or_else(|| obj.remove("max_completion_tokens"))
+    {
+        obj.insert("max_output_tokens".to_string(), max);
+    }
+}
+
+fn sse_events(sse: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    for block in sse.replace("\r\n", "\n").split("\n\n") {
+        let data = block
+            .lines()
+            .filter_map(|l| l.strip_prefix("data:"))
+            .map(str::trim_start)
+            .collect::<Vec<_>>()
+            .join("\n");
+        if data.is_empty() || data == "[DONE]" {
+            continue;
+        }
+        if let Ok(v) = serde_json::from_str::<Value>(&data) {
+            out.push(v);
+        }
+    }
+    out
+}
+
+/// Builds the final Responses object from a Codex SSE stream.
+pub fn aggregate_responses_sse(sse: &str) -> Value {
+    let events = sse_events(sse);
+    let mut text = String::new();
+    let mut created: Option<Value> = None;
+    let mut finished: Option<Value> = None;
+    let mut items: Vec<Value> = Vec::new();
+    for ev in &events {
+        match ev.get("type").and_then(Value::as_str) {
+            Some("response.created") => created = ev.get("response").cloned(),
+            Some("response.output_text.delta") => {
+                if let Some(d) = ev.get("delta").and_then(Value::as_str) {
+                    text.push_str(d);
+                }
+            }
+            Some("response.output_item.done") => {
+                if let Some(item) = ev.get("item") {
+                    items.push(item.clone());
+                }
+            }
+            Some("response.completed") | Some("response.incomplete") | Some("response.failed") => {
+                finished = ev.get("response").cloned();
+            }
+            _ => {}
+        }
+    }
+    let mut resp = finished
+        .or(created)
+        .unwrap_or_else(|| serde_json::json!({"object": "response"}));
+    if let Some(obj) = resp.as_object_mut() {
+        let has_output = obj
+            .get("output")
+            .and_then(Value::as_array)
+            .is_some_and(|o| !o.is_empty());
+        if !has_output {
+            if items.is_empty() {
+                items.push(serde_json::json!({
+                    "type": "message",
+                    "role": "assistant",
+                    "status": "completed",
+                    "content": [{"type": "output_text", "text": text}],
+                }));
+            }
+            obj.insert("output".to_string(), Value::Array(items));
+        }
+        if !obj.contains_key("status")
+            || obj.get("status").and_then(Value::as_str) == Some("in_progress")
+        {
+            obj.insert("status".to_string(), Value::String("completed".to_string()));
+        }
+    }
+    resp
+}
+
+/// Text of the assistant message in a Responses object.
+pub fn response_output_text(resp: &Value) -> String {
+    if let Some(t) = resp.get("output_text").and_then(Value::as_str) {
+        return t.to_string();
+    }
+    let mut out = String::new();
+    if let Some(items) = resp.get("output").and_then(Value::as_array) {
+        for item in items {
+            if let Some(parts) = item.get("content").and_then(Value::as_array) {
+                for part in parts {
+                    if let Some(t) = part.get("text").and_then(Value::as_str) {
+                        out.push_str(t);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn chat_usage(resp: &Value) -> Value {
+    let u = resp.get("usage").cloned().unwrap_or(Value::Null);
+    let input = u.get("input_tokens").and_then(Value::as_i64).unwrap_or(0);
+    let output = u.get("output_tokens").and_then(Value::as_i64).unwrap_or(0);
+    serde_json::json!({
+        "prompt_tokens": input,
+        "completion_tokens": output,
+        "total_tokens": input + output,
+    })
+}
+
+fn chat_id(resp: &Value) -> String {
+    let id = resp
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("underclass");
+    format!("chatcmpl-{}", id.trim_start_matches("resp_"))
+}
+
+/// Converts a final Responses object into a Chat Completions response.
+pub fn response_to_chat_completion(resp: &Value, model: &str) -> Value {
+    let mut message = serde_json::json!({
+        "role": "assistant",
+        "content": response_output_text(resp),
+    });
+    let mut tool_calls = Vec::new();
+    if let Some(items) = resp.get("output").and_then(Value::as_array) {
+        for item in items {
+            if item.get("type").and_then(Value::as_str) == Some("function_call") {
+                tool_calls.push(serde_json::json!({
+                    "id": item.get("call_id").cloned().unwrap_or(Value::Null),
+                    "type": "function",
+                    "function": {
+                        "name": item.get("name").cloned().unwrap_or(Value::Null),
+                        "arguments": item.get("arguments").cloned().unwrap_or(Value::Null),
+                    },
+                }));
+            }
+        }
+    }
+    let finish = if !tool_calls.is_empty() {
+        message["tool_calls"] = Value::Array(tool_calls);
+        if message["content"] == "" {
+            message["content"] = Value::Null;
+        }
+        "tool_calls"
+    } else if resp.get("status").and_then(Value::as_str) == Some("incomplete") {
+        "length"
+    } else {
+        "stop"
+    };
+    serde_json::json!({
+        "id": chat_id(resp),
+        "object": "chat.completion",
+        "created": resp.get("created_at").cloned().unwrap_or(serde_json::json!(0)),
+        "model": resp.get("model").and_then(Value::as_str).unwrap_or(model),
+        "choices": [{
+            "index": 0,
+            "message": message,
+            "finish_reason": finish,
+        }],
+        "usage": chat_usage(resp),
+    })
+}
+
+/// Converts a Codex Responses SSE stream into a Chat Completions SSE stream.
+pub fn responses_sse_to_chat_sse(sse: &str, model: &str) -> String {
+    let events = sse_events(sse);
+    let resp = aggregate_responses_sse(sse);
+    let id = chat_id(&resp);
+    let created = resp
+        .get("created_at")
+        .cloned()
+        .unwrap_or(serde_json::json!(0));
+    let model = resp
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or(model)
+        .to_string();
+    let chunk = |delta: Value, finish: Value| {
+        serde_json::json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        })
+    };
+    let mut out = String::new();
+    out.push_str(&format!(
+        "data: {}\n\n",
+        chunk(
+            serde_json::json!({"role": "assistant", "content": ""}),
+            Value::Null
+        )
+    ));
+    let mut streamed_text = false;
+    let mut tool_index = 0;
+    for ev in &events {
+        match ev.get("type").and_then(Value::as_str) {
+            Some("response.output_text.delta") => {
+                streamed_text = true;
+                let d = ev
+                    .get("delta")
+                    .cloned()
+                    .unwrap_or(Value::String(String::new()));
+                out.push_str(&format!(
+                    "data: {}\n\n",
+                    chunk(serde_json::json!({"content": d}), Value::Null)
+                ));
+            }
+            Some("response.output_item.done")
+                if ev.pointer("/item/type").and_then(Value::as_str) == Some("function_call") =>
+            {
+                let item = &ev["item"];
+                let call = serde_json::json!({"tool_calls": [{
+                    "index": tool_index,
+                    "id": item.get("call_id").cloned().unwrap_or(Value::Null),
+                    "type": "function",
+                    "function": {
+                        "name": item.get("name").cloned().unwrap_or(Value::Null),
+                        "arguments": item.get("arguments").cloned().unwrap_or(Value::Null),
+                    },
+                }]});
+                tool_index += 1;
+                out.push_str(&format!("data: {}\n\n", chunk(call, Value::Null)));
+            }
+            _ => {}
+        }
+    }
+    if !streamed_text {
+        let text = response_output_text(&resp);
+        if !text.is_empty() {
+            out.push_str(&format!(
+                "data: {}\n\n",
+                chunk(serde_json::json!({"content": text}), Value::Null)
+            ));
+        }
+    }
+    let finish = if tool_index > 0 {
+        "tool_calls"
+    } else if resp.get("status").and_then(Value::as_str) == Some("incomplete") {
+        "length"
+    } else {
+        "stop"
+    };
+    let mut last = chunk(serde_json::json!({}), serde_json::json!(finish));
+    last["usage"] = chat_usage(&resp);
+    out.push_str(&format!("data: {last}\n\ndata: [DONE]\n\n"));
+    out
 }
 
 #[cfg(test)]
@@ -682,5 +999,57 @@ mod tests {
             "eu"
         );
         assert_eq!(headers.get("originator").unwrap(), "opencode");
+    }
+
+    #[test]
+    fn non_stream_sse_aggregates_to_final_response_and_chat() {
+        let sse = concat!(
+            "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"status\":\"in_progress\",\"model\":\"gpt-6.3-astra\"}}\n\n",
+            "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"o\"}\n\n",
+            "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"k\"}\n\n",
+            "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"status\":\"completed\",\"model\":\"gpt-6.3-astra\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]}],\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n",
+        );
+        let resp = aggregate_responses_sse(sse);
+        assert_eq!(resp["status"], "completed");
+        assert_eq!(response_output_text(&resp), "ok");
+        let chat = response_to_chat_completion(&resp, "x");
+        assert_eq!(chat["object"], "chat.completion");
+        assert_eq!(chat["choices"][0]["message"]["content"], "ok");
+        assert_eq!(chat["usage"]["total_tokens"], 6);
+        let stream = responses_sse_to_chat_sse(sse, "x");
+        assert!(stream.contains("\"content\":\"o\""));
+        assert!(stream.contains("\"content\":\"k\""));
+        assert!(stream.ends_with("data: [DONE]\n\n"));
+
+        // Without a completed event the text is rebuilt from the deltas.
+        let partial = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n";
+        assert_eq!(
+            response_output_text(&aggregate_responses_sse(partial)),
+            "hi"
+        );
+    }
+
+    #[test]
+    fn chat_request_becomes_responses_request() {
+        let mut body = serde_json::json!({
+            "model": "gpt-6.3-astra",
+            "stream": false,
+            "max_tokens": 50,
+            "messages": [
+                {"role": "system", "content": "Be terse."},
+                {"role": "user", "content": "hi"}
+            ]
+        });
+        chat_to_responses(&mut body);
+        assert!(body.get("messages").is_none());
+        assert_eq!(body["input"][0]["role"], "developer");
+        assert_eq!(body["input"][1]["content"][0]["text"], "hi");
+        assert_eq!(body["max_output_tokens"], 50);
+        let backend = CodexBackend {
+            cooldown_ms: 30_000,
+        };
+        backend.prepare_body(&mut body);
+        assert_eq!(body["stream"], true);
+        assert_eq!(body["store"], false);
     }
 }

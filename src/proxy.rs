@@ -713,6 +713,13 @@ async fn attempt_account(
         );
     }
     let mut outbound_body: Value = serde_json::from_slice(&body_bytes).unwrap_or(Value::Null);
+    let codex = selection.backend == BackendId::Codex;
+    let chat = endpoint.ends_with("/chat/completions");
+    let client_stream = outbound_body.get("stream").and_then(Value::as_bool) == Some(true);
+    // Codex only speaks the Responses API, streamed.
+    if codex && chat {
+        crate::codex::chat_to_responses(&mut outbound_body);
+    }
     backend.inject_headers(
         &account,
         &token,
@@ -1000,6 +1007,18 @@ async fn attempt_account(
             .unwrap_or(http::HeaderValue::from_static("application/json"));
         let status_code = status;
         let is_stream = usage_is_stream(&outbound_body, content_type.as_bytes());
+        // Codex labels its SSE as application/json; clients that key on the content type
+        // (Open WebUI) would otherwise try to parse the stream as one JSON document.
+        let content_type = if codex
+            && status_code.is_success()
+            && content_type
+                .to_str()
+                .is_ok_and(|v| v.starts_with("application/json"))
+        {
+            http::HeaderValue::from_static("text/event-stream")
+        } else {
+            content_type
+        };
         let mut stream = response.bytes_stream();
         let mut finish = UsageFinish {
             store: state.store.clone(),
@@ -1058,6 +1077,68 @@ async fn attempt_account(
                 account_id: selection.account_id.clone(),
                 replay,
             };
+        }
+        if codex && (!client_stream || chat) {
+            let mut bytes: Vec<u8> = Vec::new();
+            for chunk in held.drain(..) {
+                bytes.extend_from_slice(&chunk);
+            }
+            if finish.ended.is_none() {
+                loop {
+                    match stream.next().await {
+                        Some(Ok(chunk)) => {
+                            finish.tap.feed(&chunk);
+                            bytes.extend_from_slice(&chunk);
+                        }
+                        Some(Err(_)) => {
+                            finish.ended = Some(StreamEnd::UpstreamError);
+                            break;
+                        }
+                        None => break,
+                    }
+                }
+            }
+            finish.ended.get_or_insert(StreamEnd::Eof);
+            push_log(
+                state,
+                request_id,
+                model,
+                Some(selection.backend.as_str().to_string()),
+                Some(selection.account_id.clone()),
+                Some(account.label.clone()),
+                sticky.unwrap_or("none"),
+                status_code.as_u16(),
+                started.elapsed().as_millis() as u64,
+            );
+            drop(finish);
+            drop(guard);
+            let sse = String::from_utf8_lossy(&bytes);
+            let (body, ctype) = if chat && client_stream {
+                (
+                    crate::codex::responses_sse_to_chat_sse(&sse, model),
+                    "text/event-stream",
+                )
+            } else if chat {
+                let resp = crate::codex::aggregate_responses_sse(&sse);
+                (
+                    crate::codex::response_to_chat_completion(&resp, model).to_string(),
+                    "application/json",
+                )
+            } else {
+                (
+                    crate::codex::aggregate_responses_sse(&sse).to_string(),
+                    "application/json",
+                )
+            };
+            let mut resp = Response::builder()
+                .status(status_code)
+                .body(Body::from(body))
+                .expect("valid response");
+            resp.headers_mut().insert(
+                http::header::CONTENT_TYPE,
+                http::HeaderValue::from_static(ctype),
+            );
+            return Attempt::Respond(resp);
         }
         let body_stream = Body::from_stream(futures::stream::unfold(
             (stream, Some(guard), finish, held),
