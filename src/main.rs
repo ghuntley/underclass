@@ -264,6 +264,7 @@ async fn async_serve(bind_override: Option<String>) -> Result<(), Box<dyn std::e
         });
     }
 
+    reset_catalogs_without_accounts(&state);
     refresh_codex_catalog_on_boot(&state).await;
     refresh_copilot_catalogs_on_boot(&state).await;
     refresh_claude_catalogs_on_boot(&state).await;
@@ -479,6 +480,26 @@ fn seed_catalog(
 ) {
     if store.catalog(backend).is_empty() {
         store.set_catalog(backend, &defaults);
+    }
+}
+
+/// A backend with no accounts cannot refresh its catalog from upstream, so a catalog
+/// stored by an older release would otherwise linger and make its retired models look
+/// known. Reset such catalogs to the current defaults.
+fn reset_catalogs_without_accounts(state: &Arc<proxy::AppState>) {
+    let accounts = state.store.list_accounts();
+    let defaults = [
+        (models::BackendId::Copilot, copilot::fallback_catalog()),
+        (models::BackendId::Claude, claude::default_catalog()),
+        (models::BackendId::Codex, codex::default_catalog()),
+    ];
+    for (backend, catalog) in defaults {
+        if accounts.iter().any(|a| a.backend == backend) {
+            continue;
+        }
+        state.store.set_catalog(backend, &catalog);
+        let ids: Vec<String> = catalog.iter().map(|m| m.id.clone()).collect();
+        state.pool.lock().unwrap().set_catalog(backend, ids);
     }
 }
 

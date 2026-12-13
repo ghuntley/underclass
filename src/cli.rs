@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub const PROVIDER_ID: &str = "underclass";
-pub const DEFAULT_MODEL: &str = "gpt-5.5";
+pub const DEFAULT_MODEL: &str = "gpt-6.3-astra";
 
 #[derive(Parser, Debug)]
 pub struct ConnectArgs {
