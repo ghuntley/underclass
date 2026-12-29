@@ -512,6 +512,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "dashu-base"
+version = "0.6.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "663d518a344b9ac2210272b9e81457def629e20a35c8cd99054fa30f006b3eba"
+dependencies = [
+ "num-modular",
+]
+
+[[package]]
+name = "dashu-int"
+version = "0.6.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47bbd4bbbec5ef449eda2efd726aed44f7abe1f644131c286e56f19d6fd807a5"
+dependencies = [
+ "cfg-if",
+ "dashu-base",
+ "num-modular",
+ "static_assertions",
+]
+
+[[package]]
 name = "deranged"
 version = "0.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -638,7 +659,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "975a0ab832310b6b56696e262b2e54af2f39ef6bdf51a5b82a2f559d5e3986c7"
 dependencies = [
  "crc32fast",
- "miniz_oxide",
+ "miniz_oxide 0.9.1",
  "sirocco",
  "zlib-rs",
 ]
@@ -843,19 +864,40 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hegeltest"
-version = "0.49.6"
+version = "0.54.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b3bc288b6b1f04e479d46ee1d51deddd70c226b9d65ff99a390b6daebbd9d0d"
+checksum = "c5cf511a422e9bd11521464907530d0a68804e3f892b4d9d29c362c83f335fe5"
 dependencies = [
+ "hegeltest-c",
  "hegeltest-macros",
  "parking_lot",
 ]
 
 [[package]]
-name = "hegeltest-macros"
-version = "0.49.6"
+name = "hegeltest-c"
+version = "0.53.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e088d82b24120d043e5b8ef9f99d6e3ee9a8fc1df5a39842576809b82287665f"
+checksum = "063aff27082084a9d9d91478a2528730e9f5480f7eb1ec068a4c2d6104f1eded"
+dependencies = [
+ "dashu-int",
+ "hashbrown 0.17.1",
+ "libm",
+ "miniz_oxide 0.8.9",
+ "once_cell",
+ "rand",
+ "rustc-hash",
+ "rustix",
+ "serde",
+ "serde_json",
+ "toml",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "hegeltest-macros"
+version = "0.54.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "39076e58e9df99e7feb57bfcd4bd40687fb2f1c755bac8e1eb58d3c5a709f134"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1374,6 +1416,15 @@ checksum = "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a"
 
 [[package]]
 name = "miniz_oxide"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
+dependencies = [
+ "adler2",
+]
+
+[[package]]
+name = "miniz_oxide"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
@@ -1435,6 +1486,12 @@ name = "num-conv"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441"
+
+[[package]]
+name = "num-modular"
+version = "0.6.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bd8e500409e6cd603b03e477c26a6caecdc27ac58979a53e881c75eafc079f44"
 
 [[package]]
 name = "num-traits"
