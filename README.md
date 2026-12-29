@@ -179,7 +179,14 @@ Chat, Responses, and Messages support streaming and non-streaming requests. Gemi
 
 Send `{"prompt": "..."}` to any of the three generation endpoints; they use the Gemini backend and return base64 in `b64_json`.
 
-**Web search (Antigravity).** `POST /v1/web_search` (alias `POST /v1/search`) proxies Google Search grounding across all active Antigravity accounts so a single Antigravity subscription enables web search for any harness or model. Requests accept `{"query": "...", "max_results": 10, "allowed_domains": [], "blocked_domains": [], "model": "..."}` and return `{"query", "queries", "answer", "results": [{"title", "url", "snippet"}], "citations": [{"url", "title", "text", "start_index", "end_index"}], "model", "account"}`. Vertex AI redirect URLs (`vertexaisearch.cloud.google.com/grounding-api-redirect/*`) are resolved to final destinations via no-redirect `HEAD`. Search requests rotate LRU across all Antigravity accounts and track search quota/cooldown in a separate `web_search_state` table (surfaced in `/admin/api/state` and the WebUI accounts view) so search 429s fail over without marking the account cooling for chat. Inline `web_search` tools (`web_search_20250305` on `/v1/messages`, `web_search` / `web_search_preview` on `/v1/responses`, `web_search_options` on `/v1/chat/completions`) also route to the account's best Gemini Flash model via Cloud Code Assist and emit Anthropic `server_tool_use` / `web_search_tool_result` blocks or OpenAI `web_search_call` + `url_citation` annotations. The consumer `gemini` backend (RobinService) grounds natively inside the Gemini web app rather than via a Cloud Code `googleSearch` tool parameter.
+**Web search (Antigravity).** `POST /v1/web_search` (alias `POST /v1/search`) proxies Google Search grounding across all active Antigravity accounts so a single Antigravity subscription enables web search for any harness or model. Requests accept `{"query": "...", "max_results": 10, "allowed_domains": [], "blocked_domains": [], "model": "..."}` and return `{"query", "queries", "answer", "results": [{"title", "url", "snippet"}], "citations": [{"url", "title", "text", "start_index", "end_index"}], "model", "account"}`. Vertex AI redirect URLs (`vertexaisearch.cloud.google.com/grounding-api-redirect/*`) are resolved to final destinations via no-redirect `HEAD`. Search requests rotate LRU across all Antigravity accounts and track search quota/cooldown in a separate `web_search_state` table (surfaced in `/admin/api/state` and the WebUI accounts view) so search 429s fail over without marking the account cooling for chat. Antigravity web search is available only through this separate API; `/v1/messages`, `/v1/responses`, and `/v1/chat/completions` do not perform server-side web searches. For example:
+
+```sh
+curl http://127.0.0.1:8080/v1/web_search \
+  -H "Authorization: Bearer $UNDERCLASS_PROXY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "latest stable Rust release", "max_results": 5}'
+```
 
 **Sign-in.** Each backend needs its own Google OAuth client in the runtime environment:
 

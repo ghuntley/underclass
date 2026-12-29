@@ -1,11 +1,8 @@
 // Pooled Google Search grounding via Antigravity (Cloud Code Assist).
 // Exposes standalone POST /v1/web_search (and /v1/search alias) pooled across all
-// Antigravity accounts with separate per-account search quota/cooldown tracking,
-// plus shared grounding/model-routing helpers for inline web_search tool calls.
+// Antigravity accounts with separate per-account search quota/cooldown tracking.
 
-use crate::antigravity::translate::{
-    ANTIGRAVITY_SYSTEM_INSTRUCTION, DecodedParts, extract_cloudcode_parts,
-};
+use crate::antigravity::translate::{ANTIGRAVITY_SYSTEM_INSTRUCTION, extract_cloudcode_parts};
 use crate::antigravity::{
     ANTIGRAVITY_USER_AGENT, cloudcode_origins, discover_project, json_error, parse_retry_delay_ms,
 };
@@ -49,10 +46,87 @@ pub struct GroundingMetadata {
     pub supports: Vec<GroundingSupport>,
 }
 
-impl GroundingMetadata {
-    pub fn is_empty(&self) -> bool {
-        self.web_search_queries.is_empty() && self.chunks.is_empty()
+#[derive(Debug, Clone, Default)]
+pub struct SearchOutput {
+    text: String,
+    grounding: GroundingMetadata,
+    input_tokens: u64,
+    output_tokens: u64,
+}
+
+fn extract_grounding_metadata(chunk: &Value) -> GroundingMetadata {
+    let mut out = GroundingMetadata::default();
+    let resp = chunk.get("response").unwrap_or(chunk);
+    let Some(cand) = resp
+        .get("candidates")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+    else {
+        return out;
+    };
+    if let Some(gm) = cand.get("groundingMetadata") {
+        if let Some(queries) = gm.get("webSearchQueries").and_then(Value::as_array) {
+            for q in queries {
+                if let Some(s) = q.as_str() {
+                    if !s.is_empty() {
+                        out.web_search_queries.push(s.to_string());
+                    }
+                }
+            }
+        }
+        if let Some(chunks) = gm.get("groundingChunks").and_then(Value::as_array) {
+            for c in chunks {
+                if let Some(web) = c.get("web") {
+                    if let Some(uri) = web.get("uri").and_then(Value::as_str) {
+                        if !uri.is_empty() {
+                            let title = web
+                                .get("title")
+                                .and_then(Value::as_str)
+                                .unwrap_or(uri)
+                                .to_string();
+                            out.chunks.push(GroundingChunk {
+                                title,
+                                url: uri.to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(supports) = gm.get("groundingSupports").and_then(Value::as_array) {
+            for s in supports {
+                let seg = s.get("segment");
+                let text = seg
+                    .and_then(|v| v.get("text"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let start_index = seg
+                    .and_then(|v| v.get("startIndex"))
+                    .and_then(Value::as_u64);
+                let end_index = seg.and_then(|v| v.get("endIndex")).and_then(Value::as_u64);
+                let chunk_indices: Vec<usize> = s
+                    .get("groundingChunkIndices")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_u64)
+                            .map(|n| n as usize)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if !text.is_empty() || !chunk_indices.is_empty() {
+                    out.supports.push(GroundingSupport {
+                        text,
+                        start_index,
+                        end_index,
+                        chunk_indices,
+                    });
+                }
+            }
+        }
     }
+    out
 }
 
 /// Merge progressive Google Search groundingMetadata chunks from SSE streams
@@ -164,54 +238,6 @@ pub async fn resolve_grounding_metadata_urls(meta: &mut GroundingMetadata) {
     for (chunk, new_url) in meta.chunks.iter_mut().zip(resolved) {
         chunk.url = new_url;
     }
-}
-
-/// Whether a tool declaration is a server-side web search tool
-/// (Anthropic web_search_20250305, OpenAI Responses web_search / web_search_preview, etc.).
-pub fn is_web_search_tool(tool: &Value) -> bool {
-    tool.get("type")
-        .and_then(Value::as_str)
-        .is_some_and(|t| t.starts_with("web_search"))
-}
-
-/// Whether a request should use Google Search grounding:
-/// it declares a web_search tool, tool_choice is not "none", and either no client
-/// function tools are present OR tool_choice explicitly forces a web_search tool
-/// (Cloud Code rejects mixing googleSearch with functionDeclarations).
-pub fn uses_google_search_grounding(tools: &[Value], tool_choice: Option<&Value>) -> bool {
-    if tools.is_empty() {
-        return false;
-    }
-    let web_search_tools: Vec<&Value> = tools.iter().filter(|t| is_web_search_tool(t)).collect();
-    if web_search_tools.is_empty() {
-        return false;
-    }
-    let choice_type =
-        tool_choice.and_then(|c| c.as_str().or_else(|| c.get("type").and_then(Value::as_str)));
-    if choice_type == Some("none") {
-        return false;
-    }
-    let has_client_tools = tools.iter().any(|t| !is_web_search_tool(t));
-    if !has_client_tools {
-        return true;
-    }
-    if choice_type.is_some_and(|ct| ct.starts_with("web_search")) {
-        return true;
-    }
-    if choice_type == Some("tool") {
-        let forced_name = tool_choice
-            .and_then(|c| c.get("name"))
-            .and_then(Value::as_str);
-        if let Some(name) = forced_name {
-            return web_search_tools.iter().any(|t| {
-                t.get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("web_search")
-                    == name
-            });
-        }
-    }
-    false
 }
 
 /// Extract domain restriction hints from web_search tool definitions or explicit arrays.
@@ -441,7 +467,7 @@ pub fn build_web_search_response(
     query: &str,
     model: &str,
     account_label: &str,
-    acc: &DecodedParts,
+    acc: &SearchOutput,
     max_results: Option<usize>,
 ) -> WebSearchResponse {
     let mut snippets_by_chunk: HashMap<usize, Vec<String>> = HashMap::new();
@@ -553,7 +579,7 @@ fn build_search_cloudcode_payload(
 }
 
 enum SearchAttempt {
-    Ok(DecodedParts),
+    Ok(SearchOutput),
     RefreshAndRetry,
     QuotaExhausted {
         status: u16,
@@ -633,7 +659,7 @@ async fn execute_search_once(
             }
         };
 
-        let mut acc = DecodedParts::default();
+        let mut acc = SearchOutput::default();
         for line in raw_sse.lines() {
             let Some(data) = line.strip_prefix("data:").map(str::trim) else {
                 continue;
@@ -644,12 +670,7 @@ async fn execute_search_once(
             if let Ok(chunk) = serde_json::from_str::<Value>(data) {
                 let parts = extract_cloudcode_parts(&chunk);
                 acc.text.push_str(&parts.text);
-                acc.thinking.push_str(&parts.thinking);
-                acc.tool_calls.extend(parts.tool_calls);
-                merge_grounding_metadata(&mut acc.grounding, parts.grounding);
-                if parts.finish_reason.is_some() {
-                    acc.finish_reason = parts.finish_reason;
-                }
+                merge_grounding_metadata(&mut acc.grounding, extract_grounding_metadata(&chunk));
                 if parts.input_tokens > 0 {
                     acc.input_tokens = parts.input_tokens;
                 }
@@ -965,44 +986,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detects_web_search_tools_and_grounding_eligibility() {
-        let ws = json!({ "type": "web_search_20250305", "name": "web_search" });
-        let openai_ws = json!({ "type": "web_search_preview" });
-        let client_tool = json!({ "name": "get_weather", "input_schema": { "type": "object" } });
-
-        assert!(is_web_search_tool(&ws));
-        assert!(is_web_search_tool(&openai_ws));
-        assert!(!is_web_search_tool(&client_tool));
-
-        // Only web_search -> enabled
-        assert!(uses_google_search_grounding(&[ws.clone()], None));
-        assert!(uses_google_search_grounding(&[openai_ws.clone()], None));
-        // tool_choice none -> disabled
-        assert!(!uses_google_search_grounding(
-            &[ws.clone()],
-            Some(&json!({ "type": "none" }))
-        ));
-        assert!(!uses_google_search_grounding(
-            &[ws.clone()],
-            Some(&json!("none"))
-        ));
-        // Mixed with client tool without forced choice -> disabled (Cloud Code rejects mixing)
-        assert!(!uses_google_search_grounding(
-            &[ws.clone(), client_tool.clone()],
-            None
-        ));
-        // Mixed with client tool AND forced web_search -> enabled
-        assert!(uses_google_search_grounding(
-            &[ws.clone(), client_tool.clone()],
-            Some(&json!({ "type": "tool", "name": "web_search" }))
-        ));
-        assert!(uses_google_search_grounding(
-            &[openai_ws, client_tool],
-            Some(&json!({ "type": "web_search_preview" }))
-        ));
-    }
-
-    #[test]
     fn picks_best_gemini_search_model() {
         let models: Vec<String> = vec![
             "claude-sonnet-5-5-low".into(),
@@ -1092,7 +1075,7 @@ mod tests {
 
     #[test]
     fn builds_web_search_response_with_snippets_and_limit() {
-        let acc = DecodedParts {
+        let acc = SearchOutput {
             text: "Sydney is sunny today.".into(),
             grounding: GroundingMetadata {
                 web_search_queries: vec!["sydney weather".into()],

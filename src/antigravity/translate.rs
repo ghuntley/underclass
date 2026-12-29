@@ -2,10 +2,6 @@
 // and Google Antigravity Cloud Code Assist (v1internal:generateContent / streamGenerateContent).
 // Adapted from badrisnarayanan/antigravity-claude-proxy (MIT License).
 
-use crate::antigravity::search::{
-    GroundingChunk, GroundingMetadata, GroundingSupport, format_domain_hints, is_web_search_tool,
-    uses_google_search_grounding,
-};
 use serde_json::{Map, Value, json};
 
 pub const ANTIGRAVITY_SYSTEM_INSTRUCTION: &str = "You are Antigravity, a powerful agentic AI coding assistant designed by the Google Deepmind team working on Advanced Agentic Coding.You are pair programming with a USER to solve their coding task. The task may require creating a new codebase, modifying or debugging an existing codebase, or simply answering a question.**Absolute paths only****Proactiveness**";
@@ -23,7 +19,6 @@ pub struct CloudCodeTurn {
     pub stream: bool,
     pub dialect: ClientDialect,
     pub payload: Value,
-    pub web_search: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -134,7 +129,6 @@ fn build_wrapper(
     model: &str,
     contents: Vec<Value>,
     tools: Option<Vec<Value>>,
-    google_search: bool,
     max_output_tokens: Option<u64>,
     temperature: Option<f64>,
     thinking_budget: Option<u64>,
@@ -175,9 +169,7 @@ fn build_wrapper(
         }),
     );
     inner.insert("generationConfig".into(), Value::Object(gen_cfg));
-    if google_search {
-        inner.insert("tools".into(), json!([{ "googleSearch": {} }]));
-    } else if let Some(t) = tools.filter(|v| !v.is_empty()) {
+    if let Some(t) = tools.filter(|v| !v.is_empty()) {
         inner.insert("tools".into(), json!([{ "functionDeclarations": t }]));
     }
     inner.insert(
@@ -195,33 +187,6 @@ fn build_wrapper(
         "requestId": format!("agent-{}", uuid::Uuid::new_v4()),
         "request": Value::Object(inner),
     })
-}
-
-fn extract_tool_domain_hints(tools: &[Value]) -> Option<String> {
-    let ws = tools.iter().find(|t| is_web_search_tool(t))?;
-    let allowed: Vec<String> = ws
-        .get("allowed_domains")
-        .or_else(|| ws.get("filters").and_then(|f| f.get("allowed_domains")))
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(Value::as_str)
-                .map(String::from)
-                .collect()
-        })
-        .unwrap_or_default();
-    let blocked: Vec<String> = ws
-        .get("blocked_domains")
-        .or_else(|| ws.get("filters").and_then(|f| f.get("blocked_domains")))
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(Value::as_str)
-                .map(String::from)
-                .collect()
-        })
-        .unwrap_or_default();
-    format_domain_hints(&allowed, &blocked)
 }
 
 pub fn build_cloudcode_request(
@@ -343,17 +308,6 @@ pub fn build_cloudcode_request(
                 "messages must not be empty".into(),
             ));
         }
-        let raw_tools = body
-            .get("tools")
-            .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        let web_search = uses_google_search_grounding(raw_tools, body.get("tool_choice"));
-        if web_search {
-            if let Some(hints) = extract_tool_domain_hints(raw_tools) {
-                system_parts.push(hints);
-            }
-        }
         prepend_caller_system(
             &mut contents,
             &system_parts.join(
@@ -364,11 +318,8 @@ pub fn build_cloudcode_request(
         );
 
         let mut decls = Vec::new();
-        if !web_search {
-            for t in raw_tools {
-                if is_web_search_tool(t) {
-                    continue;
-                }
+        if let Some(tools) = body.get("tools").and_then(Value::as_array) {
+            for t in tools {
                 if let Some(name) = t.get("name").and_then(Value::as_str) {
                     let desc = t.get("description").and_then(Value::as_str).unwrap_or("");
                     let schema = t
@@ -395,7 +346,6 @@ pub fn build_cloudcode_request(
             &model,
             contents,
             Some(decls),
-            web_search,
             max_tokens,
             temp,
             thinking_budget,
@@ -405,7 +355,6 @@ pub fn build_cloudcode_request(
             stream,
             dialect: ClientDialect::AnthropicMessages,
             payload,
-            web_search,
         });
     }
 
@@ -550,19 +499,6 @@ pub fn build_cloudcode_request(
     if contents.is_empty() {
         return Err(TranslateError::BadRequest("empty prompt".into()));
     }
-    let raw_tools = body
-        .get("tools")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    let has_chat_ws_opts = body.get("web_search_options").is_some_and(|v| !v.is_null());
-    let web_search = uses_google_search_grounding(raw_tools, body.get("tool_choice"))
-        || (has_chat_ws_opts && raw_tools.iter().all(is_web_search_tool));
-    if web_search {
-        if let Some(hints) = extract_tool_domain_hints(raw_tools) {
-            system_parts.push(hints);
-        }
-    }
     prepend_caller_system(
         &mut contents,
         &system_parts.join(
@@ -573,11 +509,8 @@ pub fn build_cloudcode_request(
     );
 
     let mut decls = Vec::new();
-    if !web_search {
-        for t in raw_tools {
-            if is_web_search_tool(t) {
-                continue;
-            }
+    if let Some(tools) = body.get("tools").and_then(Value::as_array) {
+        for t in tools {
             let fn_obj = t.get("function").unwrap_or(t);
             if let Some(name) = fn_obj.get("name").and_then(Value::as_str) {
                 let desc = fn_obj
@@ -609,7 +542,6 @@ pub fn build_cloudcode_request(
         &model,
         contents,
         Some(decls),
-        web_search,
         max_tokens,
         temp,
         None,
@@ -623,7 +555,6 @@ pub fn build_cloudcode_request(
             ClientDialect::OpenAIChat
         },
         payload,
-        web_search,
     })
 }
 
@@ -681,7 +612,6 @@ pub struct DecodedParts {
     pub text: String,
     pub thinking: String,
     pub tool_calls: Vec<(String, String, Value)>, // (id, name, args)
-    pub grounding: GroundingMetadata,
     pub finish_reason: Option<String>,
     pub input_tokens: u64,
     pub output_tokens: u64,
@@ -711,68 +641,6 @@ pub fn extract_cloudcode_parts(chunk: &Value) -> DecodedParts {
         .get("finishReason")
         .and_then(Value::as_str)
         .map(String::from);
-    if let Some(gm) = cand.get("groundingMetadata") {
-        if let Some(queries) = gm.get("webSearchQueries").and_then(Value::as_array) {
-            for q in queries {
-                if let Some(s) = q.as_str() {
-                    if !s.is_empty() {
-                        out.grounding.web_search_queries.push(s.to_string());
-                    }
-                }
-            }
-        }
-        if let Some(chunks) = gm.get("groundingChunks").and_then(Value::as_array) {
-            for c in chunks {
-                if let Some(web) = c.get("web") {
-                    if let Some(uri) = web.get("uri").and_then(Value::as_str) {
-                        if !uri.is_empty() {
-                            let title = web
-                                .get("title")
-                                .and_then(Value::as_str)
-                                .unwrap_or(uri)
-                                .to_string();
-                            out.grounding.chunks.push(GroundingChunk {
-                                title,
-                                url: uri.to_string(),
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        if let Some(supports) = gm.get("groundingSupports").and_then(Value::as_array) {
-            for s in supports {
-                let seg = s.get("segment");
-                let text = seg
-                    .and_then(|v| v.get("text"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                let start_index = seg
-                    .and_then(|v| v.get("startIndex"))
-                    .and_then(Value::as_u64);
-                let end_index = seg.and_then(|v| v.get("endIndex")).and_then(Value::as_u64);
-                let chunk_indices: Vec<usize> = s
-                    .get("groundingChunkIndices")
-                    .and_then(Value::as_array)
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(Value::as_u64)
-                            .map(|n| n as usize)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                if !text.is_empty() || !chunk_indices.is_empty() {
-                    out.grounding.supports.push(GroundingSupport {
-                        text,
-                        start_index,
-                        end_index,
-                        chunk_indices,
-                    });
-                }
-            }
-        }
-    }
     if let Some(parts) = cand
         .get("content")
         .and_then(|c| c.get("parts"))
@@ -808,113 +676,6 @@ pub fn extract_cloudcode_parts(chunk: &Value) -> DecodedParts {
     out
 }
 
-fn build_anthropic_web_search_blocks(grounding: &GroundingMetadata) -> Option<(Value, Value)> {
-    if grounding.is_empty() {
-        return None;
-    }
-    let srv_id = format!(
-        "srvtoolu_{}",
-        &uuid::Uuid::new_v4().simple().to_string()[..24]
-    );
-    let query = grounding
-        .web_search_queries
-        .first()
-        .cloned()
-        .unwrap_or_default();
-    let results: Vec<Value> = grounding
-        .chunks
-        .iter()
-        .map(|c| {
-            json!({
-                "type": "web_search_result",
-                "title": if c.title.is_empty() { &c.url } else { &c.title },
-                "url": c.url,
-                "encrypted_content": "",
-                "page_age": null,
-            })
-        })
-        .collect();
-    Some((
-        json!({
-            "type": "server_tool_use",
-            "id": srv_id,
-            "name": "web_search",
-            "input": { "query": query },
-        }),
-        json!({
-            "type": "web_search_tool_result",
-            "tool_use_id": srv_id,
-            "content": results,
-        }),
-    ))
-}
-
-fn build_openai_url_citations(grounding: &GroundingMetadata, responses_format: bool) -> Vec<Value> {
-    let mut out = Vec::new();
-    if !grounding.supports.is_empty() {
-        for sup in &grounding.supports {
-            for &idx in &sup.chunk_indices {
-                let Some(chunk) = grounding.chunks.get(idx) else {
-                    continue;
-                };
-                let title = if chunk.title.is_empty() {
-                    &chunk.url
-                } else {
-                    &chunk.title
-                };
-                if responses_format {
-                    out.push(json!({
-                        "type": "url_citation",
-                        "url": chunk.url,
-                        "title": title,
-                        "start_index": sup.start_index.unwrap_or(0),
-                        "end_index": sup.end_index.unwrap_or(0),
-                    }));
-                } else {
-                    out.push(json!({
-                        "type": "url_citation",
-                        "url_citation": {
-                            "url": chunk.url,
-                            "title": title,
-                            "start_index": sup.start_index.unwrap_or(0),
-                            "end_index": sup.end_index.unwrap_or(0),
-                        }
-                    }));
-                }
-            }
-        }
-    }
-    if out.is_empty() {
-        for chunk in &grounding.chunks {
-            let title = if chunk.title.is_empty() {
-                &chunk.url
-            } else {
-                &chunk.title
-            };
-            if responses_format {
-                out.push(json!({
-                    "type": "url_citation",
-                    "url": chunk.url,
-                    "title": title,
-                    "start_index": 0,
-                    "end_index": 0,
-                }));
-            } else {
-                out.push(json!({
-                    "type": "url_citation",
-                    "url_citation": {
-                        "url": chunk.url,
-                        "title": title,
-                        "start_index": 0,
-                        "end_index": 0,
-                    }
-                }));
-            }
-        }
-    }
-    out
-}
-
 pub fn format_non_stream_response(
     dialect: ClientDialect,
     model: &str,
@@ -927,10 +688,6 @@ pub fn format_non_stream_response(
             let mut content = Vec::new();
             if !acc.thinking.is_empty() {
                 content.push(json!({ "type": "thinking", "thinking": acc.thinking }));
-            }
-            if let Some((srv_use, srv_res)) = build_anthropic_web_search_blocks(&acc.grounding) {
-                content.push(srv_use);
-                content.push(srv_res);
             }
             if !acc.text.is_empty() {
                 content.push(json!({ "type": "text", "text": acc.text }));
@@ -972,10 +729,6 @@ pub fn format_non_stream_response(
             };
             let mut msg = Map::new();
             msg.insert("role".into(), json!("assistant"));
-            let chat_annotations = build_openai_url_citations(&acc.grounding, false);
-            if !chat_annotations.is_empty() {
-                msg.insert("annotations".into(), Value::Array(chat_annotations));
-            }
             if acc.tool_calls.is_empty() {
                 msg.insert("content".into(), json!(acc.text));
             } else {
@@ -1022,24 +775,6 @@ pub fn format_non_stream_response(
         }
         ClientDialect::OpenAIResponses => {
             let mut output = Vec::new();
-            if !acc.grounding.is_empty() {
-                let query = acc
-                    .grounding
-                    .web_search_queries
-                    .first()
-                    .cloned()
-                    .unwrap_or_default();
-                output.push(json!({
-                    "id": format!("ws_{short_id}"),
-                    "type": "web_search_call",
-                    "status": "completed",
-                    "action": {
-                        "type": "search",
-                        "query": query,
-                    }
-                }));
-            }
-            let annotations = build_openai_url_citations(&acc.grounding, true);
             if !acc.text.is_empty() || acc.tool_calls.is_empty() {
                 output.push(json!({
                     "id": format!("msg_{short_id}"),
@@ -1049,7 +784,7 @@ pub fn format_non_stream_response(
                     "content": [{
                         "type": "output_text",
                         "text": acc.text,
-                        "annotations": annotations,
+                        "annotations": [],
                     }]
                 }));
             }
@@ -1121,47 +856,6 @@ data: {}
 
 ",
                     json!({ "type": "content_block_delta", "index": idx, "delta": { "type": "thinking_delta", "thinking": acc.thinking } })
-                ));
-                out.push_str(&format!(
-                    "event: content_block_stop
-data: {}
-
-",
-                    json!({ "type": "content_block_stop", "index": idx })
-                ));
-                idx += 1;
-            }
-            if let Some((srv_use, srv_res)) = build_anthropic_web_search_blocks(&acc.grounding) {
-                let srv_id = srv_use["id"].as_str().unwrap_or("");
-                let input_json = srv_use["input"].to_string();
-                out.push_str(&format!(
-                    "event: content_block_start
-data: {}
-
-",
-                    json!({ "type": "content_block_start", "index": idx, "content_block": { "type": "server_tool_use", "id": srv_id, "name": "web_search", "input": {} } })
-                ));
-                out.push_str(&format!(
-                    "event: content_block_delta
-data: {}
-
-",
-                    json!({ "type": "content_block_delta", "index": idx, "delta": { "type": "input_json_delta", "partial_json": input_json } })
-                ));
-                out.push_str(&format!(
-                    "event: content_block_stop
-data: {}
-
-",
-                    json!({ "type": "content_block_stop", "index": idx })
-                ));
-                idx += 1;
-                out.push_str(&format!(
-                    "event: content_block_start
-data: {}
-
-",
-                    json!({ "type": "content_block_start", "index": idx, "content_block": srv_res })
                 ));
                 out.push_str(&format!(
                     "event: content_block_stop
@@ -1343,94 +1037,27 @@ mod tests {
         assert!(decl["parameters"].get("$schema").is_none());
         assert!(decl["parameters"].get("additionalProperties").is_none());
     }
-
     #[test]
-    fn maps_anthropic_and_openai_web_search_tools_to_google_search() {
-        let anthropic_body = json!({
-            "model": "claude-sonnet-5-5-low",
-            "max_tokens": 512,
-            "messages": [{ "role": "user", "content": "Latest Rust release?" }],
-            "tools": [{
-                "type": "web_search_20250305",
-                "name": "web_search",
-                "allowed_domains": ["rust-lang.org"]
-            }]
-        });
-        let turn = build_cloudcode_request("/v1/messages", &anthropic_body, "proj-1").unwrap();
-        assert!(turn.web_search);
-        assert_eq!(
-            turn.payload["request"]["tools"],
-            json!([{ "googleSearch": {} }])
-        );
-
-        let responses_body = json!({
-            "model": "claude-sonnet-5-5-low",
-            "input": "Latest Rust release?",
-            "tools": [{ "type": "web_search_preview" }]
-        });
-        let rturn = build_cloudcode_request("/v1/responses", &responses_body, "proj-1").unwrap();
-        assert!(rturn.web_search);
-        assert_eq!(
-            rturn.payload["request"]["tools"],
-            json!([{ "googleSearch": {} }])
-        );
-    }
-
-    #[test]
-    fn formats_grounding_metadata_for_anthropic_and_openai() {
-        let chunk = json!({
-            "response": {
-                "candidates": [{
-                    "content": { "parts": [{ "text": "Rust 1.90 is out." }] },
-                    "finishReason": "STOP",
-                    "groundingMetadata": {
-                        "webSearchQueries": ["latest rust release"],
-                        "groundingChunks": [{
-                            "web": { "uri": "https://blog.rust-lang.org", "title": "Rust Blog" }
-                        }],
-                        "groundingSupports": [{
-                            "segment": { "text": "Rust 1.90 is out.", "startIndex": 0, "endIndex": 17 },
-                            "groundingChunkIndices": [0]
-                        }]
-                    }
-                }]
-            }
-        });
-        let parts = extract_cloudcode_parts(&chunk);
-        assert_eq!(
-            parts.grounding.web_search_queries,
-            vec!["latest rust release"]
-        );
-        assert_eq!(parts.grounding.chunks.len(), 1);
-
-        let anth = format_non_stream_response(
-            ClientDialect::AnthropicMessages,
-            "claude-sonnet-5-5-low",
-            &parts,
-        );
-        let blocks = anth["content"].as_array().unwrap();
-        assert_eq!(blocks[0]["type"], "server_tool_use");
-        assert_eq!(blocks[1]["type"], "web_search_tool_result");
-        assert_eq!(blocks[1]["content"][0]["url"], "https://blog.rust-lang.org");
-        assert_eq!(blocks[2]["type"], "text");
-
-        let sse = render_sse_from_decoded(
-            ClientDialect::AnthropicMessages,
-            "claude-sonnet-5-5-low",
-            &parts,
-        );
-        assert!(sse.contains("server_tool_use"));
-        assert!(sse.contains("web_search_tool_result"));
-
-        let resp = format_non_stream_response(
-            ClientDialect::OpenAIResponses,
-            "claude-sonnet-5-5-low",
-            &parts,
-        );
-        assert_eq!(resp["output"][0]["type"], "web_search_call");
-        assert_eq!(
-            resp["output"][1]["content"][0]["annotations"][0]["url"],
-            "https://blog.rust-lang.org"
-        );
+    fn chat_endpoints_do_not_enable_google_search() {
+        for (endpoint, tool) in [
+            (
+                "/v1/messages",
+                json!({ "type": "web_search_20250305", "name": "web_search" }),
+            ),
+            ("/v1/responses", json!({ "type": "web_search" })),
+            ("/v1/responses", json!({ "type": "web_search_preview" })),
+            ("/v1/chat/completions", json!({ "type": "web_search" })),
+        ] {
+            let body = json!({
+                "model": "claude-sonnet-5-5-low",
+                "messages": [{ "role": "user", "content": "Latest news?" }],
+                "input": "Latest news?",
+                "tools": [tool],
+                "web_search_options": {}
+            });
+            let turn = build_cloudcode_request(endpoint, &body, "proj-1").unwrap();
+            assert_eq!(turn.payload["model"], "claude-sonnet-5-5-low");
+            assert!(!turn.payload.to_string().contains("googleSearch"));
+        }
     }
 }

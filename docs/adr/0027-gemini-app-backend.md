@@ -33,7 +33,8 @@ Accepted
 ## Amendment: Pooled Antigravity Web Search (2026-12-29)
 
 - Added `src/antigravity/search.rs` exposing `POST /v1/web_search` (alias `POST /v1/search`) under the standard `UNDERCLASS_PROXY_KEY` middleware.
-- Because Cloud Code Assist only executes `googleSearch` grounding on Gemini models (Claude models ignore it), both standalone `/v1/web_search` and inline `web_search` tool calls automatically select the account's best available Gemini Flash model via `v1internal:fetchAvailableModels` (cached 10 minutes, fallback `gemini-3-flash`).
+- Because Cloud Code Assist only executes `googleSearch` grounding on Gemini models (Claude models ignore it), `/v1/web_search` automatically selects the account's best available Gemini Flash model via `v1internal:fetchAvailableModels` (cached 10 minutes, fallback `gemini-3-flash`).
 - Standalone web search pools across all active Antigravity accounts (LRU rotation + failover) and tracks search quota/cooldown in a dedicated `web_search_state` SQLite table so search `429` / `RESOURCE_EXHAUSTED` responses cool only the search capability for that account without affecting chat routing.
 - Admin API (`/admin/api/state`) and WebUI expose per-account `web_search` status, cooldown countdown, and 24h/total search counts.
-- Inline `web_search` tools on `/v1/messages`, `/v1/responses`, and `/v1/chat/completions` translate to `googleSearch: {}` when no client function tools are mixed (or `tool_choice` forces `web_search`), resolve allowlisted `vertexaisearch.cloud.google.com/grounding-api-redirect/*` URLs, and emit canonical Anthropic `server_tool_use` / `web_search_tool_result` blocks or OpenAI `web_search_call` + `url_citation` annotations.
+- Antigravity web search is a separate API only. Chat, Responses, and Messages endpoints do not send `googleSearch` or translate search tools into grounded requests; any `web_search` tool sent to the Antigravity chat endpoints is handled like other client tools, as before web search was added.
+- The standalone endpoint resolves allowlisted `vertexaisearch.cloud.google.com/grounding-api-redirect/*` URLs and returns resolved results and citations.

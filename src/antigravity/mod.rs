@@ -562,7 +562,7 @@ impl AntigravityBackend {
                 .unwrap_or_default(),
         };
 
-        let mut turn = match build_cloudcode_request(req.endpoint, req.body, &project_id) {
+        let turn = match build_cloudcode_request(req.endpoint, req.body, &project_id) {
             Ok(t) => t,
             Err(e) => {
                 return CustomResult::Respond(json_error(
@@ -572,15 +572,6 @@ impl AntigravityBackend {
                 ));
             }
         };
-
-        // Google Search grounding only works on Gemini models; route web_search requests
-        // to the account's best Gemini Flash model while preserving the client-facing model name.
-        if turn.web_search && !turn.model.to_ascii_lowercase().starts_with("gemini") {
-            let search_model =
-                search::resolve_search_model(req.client, &req.account.id, req.token, &project_id)
-                    .await;
-            turn.payload["model"] = Value::String(search_model);
-        }
 
         let origins = cloudcode_origins();
         let mut last_err: Option<(u16, String, HeaderMap)> = None;
@@ -658,7 +649,6 @@ impl AntigravityBackend {
                     acc.text.push_str(&parts.text);
                     acc.thinking.push_str(&parts.thinking);
                     acc.tool_calls.extend(parts.tool_calls);
-                    search::merge_grounding_metadata(&mut acc.grounding, parts.grounding);
                     if parts.finish_reason.is_some() {
                         acc.finish_reason = parts.finish_reason;
                     }
@@ -669,10 +659,6 @@ impl AntigravityBackend {
                         acc.output_tokens = parts.output_tokens;
                     }
                 }
-            }
-
-            if !acc.grounding.is_empty() {
-                search::resolve_grounding_metadata_urls(&mut acc.grounding).await;
             }
 
             if turn.stream {
