@@ -10,8 +10,12 @@ pub struct FileConfig {
     pub copilot_cooldown_secs: Option<u64>,
     pub claude_cooldown_secs: Option<u64>,
     pub grok_cooldown_secs: Option<u64>,
+    pub gemini_cooldown_secs: Option<u64>,
+    pub antigravity_cooldown_secs: Option<u64>,
     pub claude_cooldown_ms: Option<u64>,
     pub grok_cooldown_ms: Option<u64>,
+    pub gemini_cooldown_ms: Option<u64>,
+    pub antigravity_cooldown_ms: Option<u64>,
     pub copilot_cooldown_ms: Option<u64>,
     pub codex_cooldown_ms: Option<u64>,
     pub auto_codex_resets: Option<bool>,
@@ -28,6 +32,8 @@ pub struct Config {
     pub copilot_cooldown_ms: i64,
     pub claude_cooldown_ms: i64,
     pub grok_cooldown_ms: i64,
+    pub gemini_cooldown_ms: i64,
+    pub antigravity_cooldown_ms: i64,
     pub stats_retention_days: i64,
     pub data_dir: PathBuf,
     #[allow(dead_code)]
@@ -99,6 +105,14 @@ impl Config {
             .grok_cooldown_ms
             .or(file_cfg.grok_cooldown_secs.map(|s| s * 1000))
             .unwrap_or(DEFAULT_COOLDOWN_MS as u64) as i64;
+        let gemini_cooldown_ms = file_cfg
+            .gemini_cooldown_ms
+            .or(file_cfg.gemini_cooldown_secs.map(|s| s * 1000))
+            .unwrap_or(DEFAULT_COOLDOWN_MS as u64) as i64;
+        let antigravity_cooldown_ms = file_cfg
+            .antigravity_cooldown_ms
+            .or(file_cfg.antigravity_cooldown_secs.map(|s| s * 1000))
+            .unwrap_or(DEFAULT_COOLDOWN_MS as u64) as i64;
 
         let auto_codex_resets = std::env::var("UNDERCLASS_AUTO_CODEX_RESETS")
             .ok()
@@ -122,6 +136,8 @@ impl Config {
             copilot_cooldown_ms,
             claude_cooldown_ms,
             grok_cooldown_ms,
+            gemini_cooldown_ms,
+            antigravity_cooldown_ms,
             stats_retention_days,
             data_dir,
             config_dir,

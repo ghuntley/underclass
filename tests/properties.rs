@@ -21,6 +21,11 @@ fn openai_surfaces() -> HashMap<BackendId, Vec<Surface>> {
         (BackendId::Copilot, vec![Surface::OpenAI]),
         (BackendId::Claude, vec![Surface::Anthropic]),
         (BackendId::Grok, vec![Surface::OpenAI]),
+        (BackendId::Gemini, vec![Surface::OpenAI]),
+        (
+            BackendId::Antigravity,
+            vec![Surface::OpenAI, Surface::Anthropic],
+        ),
     ])
 }
 
@@ -1114,4 +1119,77 @@ fn test_model_cooldown_scopes_one_model(tc: TestCase) {
         .is_ok(),
         "the cooldown expires on its own"
     );
+}
+
+#[hegel::test]
+fn test_gemini_grpc_frame_roundtrip_across_arbitrary_splits(tc: TestCase) {
+    let payloads: Vec<Vec<u8>> = tc.draw(
+        gs::vecs(gs::vecs(gs::integers::<u8>()).max_size(256))
+            .min_size(1)
+            .max_size(8),
+    );
+    let split_sizes: Vec<usize> = tc.draw(
+        gs::vecs(gs::integers::<usize>().min_value(1).max_value(37))
+            .min_size(1)
+            .max_size(32),
+    );
+    let mut wire = Vec::new();
+    for p in &payloads {
+        wire.extend_from_slice(&underclass::gemini::wire::frame_grpc_message(p));
+    }
+    let mut reader =
+        underclass::gemini::wire::GrpcFrameReader::new(underclass::gemini::wire::MAX_MESSAGE_BYTES);
+    let mut decoded = Vec::new();
+    let mut pos = 0usize;
+    let mut idx = 0usize;
+    while pos < wire.len() {
+        let step = split_sizes[idx % split_sizes.len()];
+        idx += 1;
+        let end = (pos + step).min(wire.len());
+        decoded.extend(reader.push(&wire[pos..end]).unwrap());
+        pos = end;
+    }
+    assert_eq!(decoded, payloads);
+}
+
+#[hegel::test]
+fn test_gemini_tool_call_splitter_chunk_invariance(tc: TestCase) {
+    let prefix: String = tc.draw(gs::from_regex("[a-zA-Z0-9 ,.]{0,40}"));
+    let suffix: String = tc.draw(gs::from_regex("[a-zA-Z0-9 ,.]{0,40}"));
+    let arg_val: String = tc.draw(gs::from_regex("[a-zA-Z0-9_/-]{1,24}"));
+    let chunk_size: usize = tc.draw(gs::integers::<usize>().min_value(1).max_value(32));
+    let tools = vec![underclass::gemini::translate::DeclaredTool {
+        name: "lookup".into(),
+        description: None,
+        parameters: serde_json::json!({"type": "object"}),
+    }];
+    let fence = "```";
+    let payload = format!(
+        "{prefix}\n{fence}tool_call\n{{\"name\":\"lookup\",\"arguments\":{{\"q\":\"{arg_val}\"}}}}\n{fence}\n{suffix}"
+    );
+    let mut splitter = underclass::gemini::translate::ToolCallSplitter::new(
+        &tools,
+        underclass::gemini::translate::ToolChoice::Auto,
+        true,
+    );
+    let mut text = String::new();
+    let mut calls = Vec::new();
+    for chunk in payload.as_bytes().chunks(chunk_size) {
+        let s = std::str::from_utf8(chunk).unwrap();
+        for ev in splitter.push(s).unwrap() {
+            match ev {
+                underclass::gemini::translate::SplitEvent::Text(t) => text.push_str(&t),
+                underclass::gemini::translate::SplitEvent::ToolCall(c) => calls.push(c),
+            }
+        }
+    }
+    for ev in splitter.finish().unwrap() {
+        match ev {
+            underclass::gemini::translate::SplitEvent::Text(t) => text.push_str(&t),
+            underclass::gemini::translate::SplitEvent::ToolCall(c) => calls.push(c),
+        }
+    }
+    assert_eq!(text, format!("{prefix}\n{suffix}"));
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].name, "lookup");
 }

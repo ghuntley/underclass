@@ -231,6 +231,12 @@ pub async fn start_flow(
         )
         .await
         .map_err(|e| e.to_string()),
+        BackendId::Gemini => crate::gemini::start_flow(state.flows.clone(), None)
+            .await
+            .map_err(|e| e.to_string()),
+        BackendId::Antigravity => crate::antigravity::start_flow(state.flows.clone(), None)
+            .await
+            .map_err(|e| e.to_string()),
     };
     match result {
         Ok(flow_id) => {
@@ -265,15 +271,41 @@ pub async fn submit_flow_code(
     Path(id): Path<String>,
     Json(body): Json<FlowCodeBody>,
 ) -> Response {
-    match crate::claude::submit_code(
-        state.client.clone(),
-        state.store.clone(),
-        state.flows.clone(),
-        &id,
-        &body.code,
-    )
-    .await
-    {
+    let backend = state
+        .flows
+        .get(&id)
+        .map(|f| f.backend)
+        .unwrap_or(BackendId::Claude);
+    let result: Result<String, String> = match backend {
+        BackendId::Gemini => crate::gemini::submit_code(
+            state.client.clone(),
+            state.store.clone(),
+            state.flows.clone(),
+            &id,
+            &body.code,
+        )
+        .await
+        .map_err(|e| e.to_string()),
+        BackendId::Antigravity => crate::antigravity::submit_code(
+            state.client.clone(),
+            state.store.clone(),
+            state.flows.clone(),
+            &id,
+            &body.code,
+        )
+        .await
+        .map_err(|e| e.to_string()),
+        _ => crate::claude::submit_code(
+            state.client.clone(),
+            state.store.clone(),
+            state.flows.clone(),
+            &id,
+            &body.code,
+        )
+        .await
+        .map_err(|e| e.to_string()),
+    };
+    match result {
         Ok(account_id) => {
             Json(json!({ "account_id": account_id, "status": "authorized" })).into_response()
         }
@@ -421,6 +453,14 @@ pub async fn relogin_account(
         )
         .await
         .map_err(|e| e.to_string()),
+        BackendId::Gemini => crate::gemini::start_flow(state.flows.clone(), Some(id.clone()))
+            .await
+            .map_err(|e| e.to_string()),
+        BackendId::Antigravity => {
+            crate::antigravity::start_flow(state.flows.clone(), Some(id.clone()))
+                .await
+                .map_err(|e| e.to_string())
+        }
     };
     match result {
         Ok(flow_id) => {

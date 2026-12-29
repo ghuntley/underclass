@@ -499,6 +499,8 @@ pub fn connect(args: &ConnectArgs, underclass_store: &crate::store::Store) -> Re
     for backend in [
         crate::models::BackendId::Copilot,
         crate::models::BackendId::Grok,
+        crate::models::BackendId::Gemini,
+        crate::models::BackendId::Antigravity,
     ] {
         for m in underclass_store.catalog(backend) {
             if seen.insert(m.id.clone()) {

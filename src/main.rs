@@ -1,7 +1,7 @@
 use underclass::provider::BackendMap;
 use underclass::{
-    claude, cli, codex, config, copilot, flows, grok, logging, models, monitor, pool, proxy,
-    stats_api, store, tokens, top, ui,
+    antigravity, claude, cli, codex, config, copilot, flows, gemini, grok, logging, models,
+    monitor, pool, proxy, stats_api, store, tokens, top, ui,
 };
 
 use clap::{Parser, Subcommand};
@@ -167,6 +167,12 @@ async fn async_serve(bind_override: Option<String>) -> Result<(), Box<dyn std::e
     );
     seed_catalog(&store, models::BackendId::Claude, claude::default_catalog());
     seed_catalog(&store, models::BackendId::Grok, grok::default_catalog());
+    seed_catalog(&store, models::BackendId::Gemini, gemini::default_catalog());
+    seed_catalog(
+        &store,
+        models::BackendId::Antigravity,
+        antigravity::default_catalog(),
+    );
 
     let client = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
@@ -198,6 +204,16 @@ async fn async_serve(bind_override: Option<String>) -> Result<(), Box<dyn std::e
         Arc::new(grok::GrokBackend {
             cooldown_ms: cfg.grok_cooldown_ms,
         }),
+    );
+    backends.insert(
+        models::BackendId::Gemini,
+        Arc::new(gemini::GeminiBackend::new(cfg.gemini_cooldown_ms)),
+    );
+    backends.insert(
+        models::BackendId::Antigravity,
+        Arc::new(antigravity::AntigravityBackend::new(
+            cfg.antigravity_cooldown_ms,
+        )),
     );
     // The pool learns which surfaces each backend serves from the backends themselves.
     let surfaces: HashMap<models::BackendId, Vec<models::Surface>> = backends
@@ -314,6 +330,9 @@ async fn async_serve(bind_override: Option<String>) -> Result<(), Box<dyn std::e
         .route("/models", axum::routing::get(proxy::models))
         .route("/responses", axum::routing::post(proxy::infer))
         .route("/chat/completions", axum::routing::post(proxy::infer))
+        .route("/images/generations", axum::routing::post(proxy::infer))
+        .route("/music/generations", axum::routing::post(proxy::infer))
+        .route("/videos/generations", axum::routing::post(proxy::infer))
         .route("/messages", axum::routing::post(proxy::messages))
         .route(
             "/messages/count_tokens",
@@ -500,6 +519,11 @@ fn reset_catalogs_without_accounts(state: &Arc<proxy::AppState>) {
         (models::BackendId::Claude, claude::default_catalog()),
         (models::BackendId::Codex, codex::default_catalog()),
         (models::BackendId::Grok, grok::default_catalog()),
+        (models::BackendId::Gemini, gemini::default_catalog()),
+        (
+            models::BackendId::Antigravity,
+            antigravity::default_catalog(),
+        ),
     ];
     for (backend, catalog) in defaults {
         if accounts.iter().any(|a| a.backend == backend) {
@@ -785,6 +809,29 @@ async fn refresh_identities_on_boot(state: &Arc<proxy::AppState>) {
                     Err(_) => continue,
                 };
                 grok::identity_from_token(&token)
+            }
+            models::BackendId::Gemini => {
+                let token = match state.tokens.access_token(&account).await {
+                    Ok(token) => token,
+                    Err(_) => continue,
+                };
+                plan = gemini::fetch_subscription_tier(&token).await;
+                gemini::fetch_userinfo(&state.client, &token)
+                    .await
+                    .ok()
+                    .and_then(|(email, _)| email)
+            }
+            models::BackendId::Antigravity => {
+                let token = match state.tokens.access_token(&account).await {
+                    Ok(token) => token,
+                    Err(_) => continue,
+                };
+                let (_, tier) = antigravity::discover_project(&state.client, &token).await;
+                plan = tier;
+                antigravity::fetch_userinfo(&state.client, &token)
+                    .await
+                    .ok()
+                    .and_then(|(email, _)| email)
             }
         };
         let Some(identity) = identity else {

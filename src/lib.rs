@@ -1,3 +1,4 @@
+pub mod antigravity;
 pub mod claude;
 pub mod cli;
 pub mod codex;
@@ -5,6 +6,7 @@ pub mod config;
 pub mod copilot;
 pub mod correlation;
 pub mod flows;
+pub mod gemini;
 pub mod grok;
 pub mod health;
 pub mod jwt;

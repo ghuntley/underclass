@@ -2,6 +2,31 @@ use crate::models::{Account, BackendId, Outcome, Surface};
 use crate::usage::UsageDialect;
 use http::HeaderMap;
 use serde_json::Value;
+use std::future::Future;
+use std::pin::Pin;
+
+pub struct CustomRequest<'a> {
+    pub client: &'a reqwest::Client,
+    pub account: &'a Account,
+    pub token: &'a str,
+    pub endpoint: &'a str,
+    pub body: &'a Value,
+    pub now_ms: i64,
+}
+
+pub enum CustomResult {
+    /// Complete HTTP response ready to return to the client (streaming or JSON).
+    Respond(axum::response::Response),
+    /// Upstream rejected the credential (401/403/gRPC 16): trigger one forced token refresh.
+    RefreshAndRetry,
+    /// Pre-output failure: report health outcome and fail over if another account is available.
+    Failover {
+        outcome: Outcome,
+        status: u16,
+        error_code: Option<String>,
+        passthrough: Option<axum::response::Response>,
+    },
+}
 
 pub trait Backend: Send + Sync {
     fn id(&self) -> BackendId;
@@ -87,6 +112,15 @@ pub trait Backend: Send + Sync {
 
     fn classify(&self, status: u16, _body: &str, headers: &HeaderMap, now_ms: i64) -> Outcome {
         crate::health::classify(status, headers, self.default_cooldown_ms(), now_ms)
+    }
+
+    /// Executes a request directly for backends whose upstream wire protocol is not JSON-over-HTTP.
+    /// Returns `None` for standard JSON-forwarding backends.
+    fn execute_custom<'a>(
+        &'a self,
+        _req: CustomRequest<'a>,
+    ) -> Option<Pin<Box<dyn Future<Output = CustomResult> + Send + 'a>>> {
+        None
     }
 }
 

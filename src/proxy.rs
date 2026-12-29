@@ -438,11 +438,18 @@ async fn run(state: Arc<AppState>, req: Request, surface: Surface) -> Response {
         );
     }
 
-    let model = crate::models::normalize_model_name(
-        body.get("model")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default(),
-    );
+    let is_media_generation = path.ends_with("/images/generations")
+        || path.ends_with("/music/generations")
+        || path.ends_with("/videos/generations");
+    let model = if is_media_generation {
+        "gemini-auto".to_string()
+    } else {
+        crate::models::normalize_model_name(
+            body.get("model")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default(),
+        )
+    };
     // A model no backend lists on this surface is unknown: say so instead of routing it
     // to a fallback backend, where it would surface as a quota error.
     if !model.is_empty() && !state.pool.lock().unwrap().lists_model(&model, surface) {
@@ -713,6 +720,101 @@ async fn attempt_account(
         );
     }
     let mut outbound_body: Value = serde_json::from_slice(&body_bytes).unwrap_or(Value::Null);
+
+    if let Some(first_fut) = backend.execute_custom(crate::provider::CustomRequest {
+        client: &state.client,
+        account: &account,
+        token: &token,
+        endpoint,
+        body: &outbound_body,
+        now_ms: started_ms,
+    }) {
+        let mut res = first_fut.await;
+        if matches!(res, crate::provider::CustomResult::RefreshAndRetry) {
+            if refreshed.insert(account.id.clone()) {
+                match state.tokens.force_refresh(&account.id).await {
+                    Ok(fresh) => {
+                        if let Some(retry_fut) =
+                            backend.execute_custom(crate::provider::CustomRequest {
+                                client: &state.client,
+                                account: &account,
+                                token: &fresh,
+                                endpoint,
+                                body: &outbound_body,
+                                now_ms: now_ms(),
+                            })
+                        {
+                            res = retry_fut.await;
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!(request_id = %request_id, error = %e, "token.force_refresh_failed");
+                        report_outcome(state, &selection.account_id, Outcome::AuthFailed);
+                        logging::log_account_state(
+                            &selection.account_id,
+                            label,
+                            "auth_error",
+                            "token refresh failed after auth rejection",
+                        );
+                        drop(guard);
+                        return Attempt::Failover(None);
+                    }
+                }
+            }
+        }
+        return match res {
+            crate::provider::CustomResult::Respond(resp) => {
+                let status = resp.status().as_u16();
+                report_outcome(state, &selection.account_id, Outcome::Ok);
+                let rec = usage_record(
+                    request_id, endpoint, model, sticky, selection, &account, status, started_ms,
+                );
+                persist_usage(&state.store, &rec);
+                tracing::info!(
+                    request_id = %request_id,
+                    backend = %selection.backend.as_str(),
+                    status = status,
+                    duration_ms = started.elapsed().as_millis() as u64,
+                    "custom.upstream_ok"
+                );
+                drop(guard);
+                Attempt::Respond(attach_request_id(resp, request_id))
+            }
+            crate::provider::CustomResult::RefreshAndRetry => {
+                report_outcome(state, &selection.account_id, Outcome::AuthFailed);
+                logging::log_account_state(
+                    &selection.account_id,
+                    label,
+                    "auth_error",
+                    "upstream rejected refreshed credential",
+                );
+                drop(guard);
+                Attempt::Failover(None)
+            }
+            crate::provider::CustomResult::Failover {
+                outcome,
+                status,
+                error_code,
+                passthrough,
+            } => {
+                report_outcome(state, &selection.account_id, outcome);
+                let mut rec = usage_record(
+                    request_id, endpoint, model, sticky, selection, &account, status, started_ms,
+                );
+                rec.error_code = error_code;
+                persist_usage(&state.store, &rec);
+                tracing::warn!(
+                    request_id = %request_id,
+                    backend = %selection.backend.as_str(),
+                    status = status,
+                    duration_ms = started.elapsed().as_millis() as u64,
+                    "custom.upstream_failover"
+                );
+                drop(guard);
+                Attempt::Failover(passthrough)
+            }
+        };
+    }
     let codex = selection.backend == BackendId::Codex;
     let grok = selection.backend == BackendId::Grok;
     let chat = endpoint.ends_with("/chat/completions");

@@ -408,6 +408,16 @@ async fn spawn_app(
         BackendId::Grok,
         Arc::new(underclass::grok::GrokBackend { cooldown_ms }),
     );
+    backends.insert(
+        BackendId::Gemini,
+        Arc::new(underclass::gemini::GeminiBackend::new(cooldown_ms)),
+    );
+    backends.insert(
+        BackendId::Antigravity,
+        Arc::new(underclass::antigravity::AntigravityBackend::new(
+            cooldown_ms,
+        )),
+    );
     let core = PoolCore::new(&store, backend_surfaces(&backends));
     let pool = Arc::new(Mutex::new(core));
     let logs: Arc<Mutex<VecDeque<RequestLogEntry>>> = Arc::new(Mutex::new(VecDeque::new()));
@@ -436,6 +446,18 @@ async fn spawn_app(
         .route("/responses", axum::routing::post(underclass::proxy::infer))
         .route(
             "/chat/completions",
+            axum::routing::post(underclass::proxy::infer),
+        )
+        .route(
+            "/images/generations",
+            axum::routing::post(underclass::proxy::infer),
+        )
+        .route(
+            "/music/generations",
+            axum::routing::post(underclass::proxy::infer),
+        )
+        .route(
+            "/videos/generations",
             axum::routing::post(underclass::proxy::infer),
         )
         .route(
@@ -1636,4 +1658,463 @@ async fn e2e_grok_routes_with_cli_headers_and_strips_rejected_params() {
     assert!(sent.get("service_tier").is_none());
     assert!(sent.get("text").is_none());
     assert_eq!(sent["reasoning"], serde_json::json!({"effort": "high"}));
+}
+
+#[tokio::test]
+async fn e2e_gemini_oauth_chat_responses_tools_upload_and_quota() {
+    use underclass::gemini::wire::{
+        frame_grpc_message, push_bytes_field, push_string_field, push_varint_field,
+    };
+
+    // Mock HTTP/2 RobinService + OAuth + Upload server (axum::serve supports h2c & h1).
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mock_addr = listener.local_addr().unwrap();
+    let mock_origin = format!("http://{mock_addr}");
+    let upload_session_url = format!("{mock_origin}/upload/session-1");
+    let mode = Arc::new(Mutex::new("ok".to_string()));
+    let uploaded_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mode_c = mode.clone();
+    let up_c = uploaded_count.clone();
+
+    let mock = axum::Router::new()
+        .route(
+            "/oauth2/v4/token",
+            axum::routing::post(|| async {
+                axum::Json(serde_json::json!({
+                    "access_token": "gem-access-1",
+                    "refresh_token": "gem-refresh-1",
+                    "expires_in": 3600
+                }))
+            }),
+        )
+        .route(
+            "/oauth2/v3/userinfo",
+            axum::routing::get(|| async {
+                axum::Json(serde_json::json!({
+                    "sub": "sub-gem-1",
+                    "email": "gem-pro@example.com",
+                    "email_verified": true
+                }))
+            }),
+        )
+        .route(
+            "/upload/",
+            axum::routing::post({
+                let up = up_c.clone();
+                let upload_session_url = upload_session_url.clone();
+                move |headers: http::HeaderMap| {
+                    let up = up.clone();
+                    let upload_session_url = upload_session_url.clone();
+                    async move {
+                        let cmd = headers
+                            .get("x-goog-upload-command")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("");
+                        if cmd == "start" {
+                            http::Response::builder()
+                                .status(200)
+                                .header("x-goog-upload-status", "active")
+                                .header("x-goog-upload-url", upload_session_url.clone())
+                                .body(axum::body::Body::empty())
+                                .unwrap()
+                        } else {
+                            up.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            http::Response::builder()
+                                .status(200)
+                                .body(axum::body::Body::from("/contrib_service/ttl_1d/test-blob"))
+                                .unwrap()
+                        }
+                    }
+                }
+            }),
+        )
+        .route(
+            "/upload/session-1",
+            axum::routing::put({
+                let up = up_c.clone();
+                move || {
+                    let up = up.clone();
+                    async move {
+                        up.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        http::Response::builder()
+                            .status(200)
+                            .header("x-goog-upload-status", "final")
+                            .body(axum::body::Body::from("/contrib_service/ttl_1d/test-blob"))
+                            .unwrap()
+                    }
+                }
+            }),
+        )
+        .route(
+            "/assistant.mobile.robin.RobinService/GetUserStatus",
+            axum::routing::post(|| async {
+                // Field 21 = 3 -> ultra
+                let mut payload = Vec::new();
+                push_varint_field(&mut payload, 21, 3);
+                http::Response::builder()
+                    .status(200)
+                    .header("content-type", "application/grpc")
+                    .header("grpc-status", "0")
+                    .body(axum::body::Body::from(frame_grpc_message(&payload)))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/assistant.mobile.robin.RobinService/GetUsageInfo",
+            axum::routing::post(|| async {
+                // Future reset timestamp in seconds (now + 3600s)
+                let reset_secs = (chrono::Utc::now().timestamp() + 3600) as u64;
+                let mut ts = Vec::new();
+                push_varint_field(&mut ts, 1, reset_secs);
+                let mut bucket = Vec::new();
+                push_bytes_field(&mut bucket, 2, &ts);
+                let mut resp = Vec::new();
+                push_bytes_field(&mut resp, 1, &bucket);
+                http::Response::builder()
+                    .status(200)
+                    .header("content-type", "application/grpc")
+                    .header("grpc-status", "0")
+                    .body(axum::body::Body::from(frame_grpc_message(&resp)))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/assistant.mobile.robin.RobinService/DeleteConversation",
+            axum::routing::post(|| async {
+                http::Response::builder()
+                    .status(200)
+                    .header("content-type", "application/grpc")
+                    .header("grpc-status", "0")
+                    .body(axum::body::Body::from(frame_grpc_message(&[])))
+                    .unwrap()
+            }),
+        )
+        .route(
+            "/assistant.mobile.robin.RobinService/ProcessQuery",
+            axum::routing::post({
+                let mode = mode_c.clone();
+                move || {
+                    let cur_mode = mode.lock().unwrap().clone();
+                    async move {
+                        if cur_mode == "quota" {
+                            return http::Response::builder()
+                                .status(200)
+                                .header("content-type", "application/grpc")
+                                .header("grpc-status", "8")
+                                .header("grpc-message", "resource exhausted")
+                                .body(axum::body::Body::empty())
+                                .unwrap();
+                        }
+                        let text = if cur_mode == "tool" {
+                            "Checking.\n```tool_call\n{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Sydney\"}}\n```\n"
+                        } else {
+                            "hello from gemini"
+                        };
+                        let mut display = Vec::new();
+                        push_string_field(&mut display, 1, text);
+                        let mut model_msg = Vec::new();
+                        push_string_field(&mut model_msg, 1, "r_test_1");
+                        push_bytes_field(&mut model_msg, 2, &display);
+                        let mut inner = Vec::new();
+                        push_bytes_field(&mut inner, 1, &model_msg);
+                        push_varint_field(&mut inner, 9, 1); // completed
+                        push_varint_field(&mut inner, 41, 5); // resolved_mode = auto (5)
+                        let mut wrapper = Vec::new();
+                        push_bytes_field(&mut wrapper, 1, &inner);
+                        let mut outer = Vec::new();
+                        push_bytes_field(&mut outer, 1003, &wrapper);
+
+                        http::Response::builder()
+                            .status(200)
+                            .header("content-type", "application/grpc")
+                            .header("grpc-status", "0")
+                            .body(axum::body::Body::from(frame_grpc_message(&outer)))
+                            .unwrap()
+                    }
+                }
+            }),
+        );
+
+    tokio::spawn(async move {
+        axum::serve(listener, mock).await.unwrap();
+    });
+
+    // SAFETY: test-only env overrides for local mock Gemini upstream & OAuth.
+    unsafe {
+        std::env::set_var("UNDERCLASS_GEMINI_CLIENT_ID", "test-client-id");
+        std::env::set_var("UNDERCLASS_GEMINI_CLIENT_SECRET", "test-client-secret");
+        std::env::set_var("UNDERCLASS_GEMINI_OAUTH_BASE", &mock_origin);
+        std::env::set_var(
+            "UNDERCLASS_GEMINI_TOKEN_URL",
+            format!("{mock_origin}/oauth2/v4/token"),
+        );
+        std::env::set_var(
+            "UNDERCLASS_GEMINI_USERINFO_URL",
+            format!("{mock_origin}/oauth2/v3/userinfo"),
+        );
+        std::env::set_var("UNDERCLASS_GEMINI_ORIGIN", &mock_origin);
+        std::env::set_var("UNDERCLASS_GEMINI_UPLOAD_ORIGIN", &mock_origin);
+    }
+
+    let store = Arc::new(Store::in_memory().unwrap());
+    store.set_catalog(BackendId::Gemini, &underclass::gemini::default_catalog());
+
+    // 1. OAuth PKCE paste-back flow
+    let flows = FlowRegistry::default();
+    let flow_id = underclass::gemini::start_flow(flows.clone(), None)
+        .await
+        .unwrap();
+    let flow = flows.get(&flow_id).unwrap();
+    let state_param = flow.oauth.as_ref().unwrap().state.clone();
+    let pasted = format!("http://localhost:18765/?state={state_param}&code=auth-code-1");
+    let acc_id = underclass::gemini::submit_code(
+        reqwest::Client::new(),
+        store.clone(),
+        flows.clone(),
+        &flow_id,
+        &pasted,
+    )
+    .await
+    .unwrap();
+    let saved = store.get_account(&acc_id).unwrap();
+    assert_eq!(saved.label, "gem-pro@example.com");
+    assert_eq!(saved.plan.as_deref(), Some("ultra"));
+    assert_eq!(saved.status, AccountStatus::Healthy);
+
+    let (base, _logs) = spawn_app(store.clone(), 60_000).await;
+    let client = reqwest::Client::new();
+
+    // 2. /v1/chat/completions non-streaming + PDF upload
+    let resp = client
+        .post(format!("{base}/v1/chat/completions"))
+        .header("authorization", "Bearer test-key")
+        .json(&serde_json::json!({
+            "model": "gemini-auto",
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Summarize this PDF"},
+                    {"type": "file", "file": {"file_data": "data:application/pdf;base64,JVBERi0xLjQ="}}
+                ]
+            }]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(
+        body["choices"][0]["message"]["content"],
+        "hello from gemini"
+    );
+    assert_eq!(uploaded_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    // 3. /v1/responses streaming
+    let resp = client
+        .post(format!("{base}/v1/responses"))
+        .header("authorization", "Bearer test-key")
+        .json(&serde_json::json!({
+            "model": "gemini-auto",
+            "stream": true,
+            "input": "hi"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let sse = resp.text().await.unwrap();
+    assert!(sse.contains("response.output_text.delta"));
+    assert!(sse.contains("hello from gemini"));
+    assert!(sse.contains("response.completed"));
+
+    // 4. Function tools over /v1/chat/completions
+    *mode.lock().unwrap() = "tool".into();
+    let resp = client
+        .post(format!("{base}/v1/chat/completions"))
+        .header("authorization", "Bearer test-key")
+        .json(&serde_json::json!({
+            "model": "gemini-auto",
+            "messages": [{"role": "user", "content": "Weather in Sydney?"}],
+            "tools": [{
+                "type": "function",
+                "function": {
+                    "name": "get_weather",
+                    "description": "Get weather",
+                    "parameters": {"type": "object", "properties": {"city": {"type": "string"}}}
+                }
+            }]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(body["choices"][0]["finish_reason"], "tool_calls");
+    assert_eq!(
+        body["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
+        "get_weather"
+    );
+
+    // 5. Quota exhaustion -> Cooling with upstream GetUsageInfo reset deadline
+    *mode.lock().unwrap() = "quota".into();
+    let resp = client
+        .post(format!("{base}/v1/chat/completions"))
+        .header("authorization", "Bearer test-key")
+        .json(&serde_json::json!({
+            "model": "gemini-auto",
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 429);
+    let cooled = store.get_account(&acc_id).unwrap();
+    assert_eq!(cooled.status, AccountStatus::Cooling);
+    assert!(cooled.reset_at > chrono::Utc::now().timestamp_millis());
+}
+
+#[tokio::test]
+async fn e2e_antigravity_oauth_and_anthropic_claude_models() {
+    let mock = axum::Router::new()
+        .route(
+            "/token",
+            axum::routing::post(|| async {
+                axum::Json(serde_json::json!({
+                    "access_token": "ag-access-1",
+                    "refresh_token": "ag-refresh-1",
+                    "expires_in": 3600
+                }))
+            }),
+        )
+        .route(
+            "/userinfo",
+            axum::routing::get(|| async {
+                axum::Json(serde_json::json!({
+                    "id": "sub-ag-1",
+                    "email": "ag-ultra@example.com"
+                }))
+            }),
+        )
+        .route(
+            "/v1internal:loadCodeAssist",
+            axum::routing::post(|| async {
+                axum::Json(serde_json::json!({
+                    "cloudaicompanionProject": "proj-ag-123",
+                    "currentTier": { "id": "g1-ultra-tier" }
+                }))
+            }),
+        )
+        .route(
+            "/v1internal:streamGenerateContent",
+            axum::routing::post(|| async {
+                let sse = concat!(
+                    r#"data: {"response":{"candidates":[{"content":{"parts":[{"text":"hello from antigravity claude"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":5}}}"#,
+                    "\n\ndata: [DONE]\n\n"
+                );
+                http::Response::builder()
+                    .status(200)
+                    .header("content-type", "text/event-stream")
+                    .body(axum::body::Body::from(sse))
+                    .unwrap()
+            }),
+        );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mock_addr = listener.local_addr().unwrap();
+    let mock_origin = format!("http://{mock_addr}");
+    tokio::spawn(async move {
+        axum::serve(listener, mock).await.unwrap();
+    });
+
+    // SAFETY: test-only env overrides for local mock Antigravity server.
+    unsafe {
+        std::env::set_var("UNDERCLASS_ANTIGRAVITY_CLIENT_ID", "ag-test-id");
+        std::env::set_var("UNDERCLASS_ANTIGRAVITY_CLIENT_SECRET", "ag-test-secret");
+        std::env::set_var("UNDERCLASS_ANTIGRAVITY_OAUTH_BASE", &mock_origin);
+        std::env::set_var(
+            "UNDERCLASS_ANTIGRAVITY_TOKEN_URL",
+            format!("{mock_origin}/token"),
+        );
+        std::env::set_var(
+            "UNDERCLASS_ANTIGRAVITY_USERINFO_URL",
+            format!("{mock_origin}/userinfo"),
+        );
+        std::env::set_var("UNDERCLASS_ANTIGRAVITY_ORIGIN", &mock_origin);
+    }
+
+    let store = Arc::new(Store::in_memory().unwrap());
+    store.set_catalog(
+        BackendId::Antigravity,
+        &underclass::antigravity::default_catalog(),
+    );
+
+    let flows = FlowRegistry::default();
+    let flow_id = underclass::antigravity::start_flow(flows.clone(), None)
+        .await
+        .unwrap();
+    let state_param = flows
+        .get(&flow_id)
+        .unwrap()
+        .oauth
+        .as_ref()
+        .unwrap()
+        .state
+        .clone();
+    let pasted =
+        format!("http://localhost:51121/oauth-callback?state={state_param}&code=ag-code-1");
+    let acc_id = underclass::antigravity::submit_code(
+        reqwest::Client::new(),
+        store.clone(),
+        flows.clone(),
+        &flow_id,
+        &pasted,
+    )
+    .await
+    .unwrap();
+    let saved = store.get_account(&acc_id).unwrap();
+    assert_eq!(saved.label, "ag-ultra@example.com");
+    assert_eq!(saved.residency.as_deref(), Some("proj-ag-123"));
+    assert_eq!(saved.plan.as_deref(), Some("g1-ultra-tier"));
+
+    let (base, _logs) = spawn_app(store.clone(), 60_000).await;
+    let client = reqwest::Client::new();
+
+    // 1. OpenAI /v1/chat/completions -> Claude Sonnet 4.6 on Antigravity
+    let resp = client
+        .post(format!("{base}/v1/chat/completions"))
+        .header("authorization", "Bearer test-key")
+        .json(&serde_json::json!({
+            "model": "claude-sonnet-5-5-medium",
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(
+        body["choices"][0]["message"]["content"],
+        "hello from antigravity claude"
+    );
+
+    // 2. Anthropic /v1/messages (Claude Code client) -> Claude Opus 4.6 Thinking on Antigravity
+    let resp = client
+        .post(format!("{base}/v1/messages"))
+        .header("x-api-key", "test-key")
+        .header("user-agent", "claude-cli/2.1.1 (external, cli)")
+        .header("x-app", "cli")
+        .header("anthropic-version", "2023-06-01")
+        .header("anthropic-beta", "claude-code-20250219")
+        .json(&serde_json::json!({
+            "model": "claude-opus-5-5-high",
+            "max_tokens": 128,
+            "system": [{"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."}],
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(body["content"][0]["text"], "hello from antigravity claude");
 }

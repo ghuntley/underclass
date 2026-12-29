@@ -105,7 +105,10 @@ impl TokenManager {
                 }
                 self.force_refresh(&account.id).await
             }
-            crate::models::BackendId::Claude | crate::models::BackendId::Grok => {
+            crate::models::BackendId::Claude
+            | crate::models::BackendId::Grok
+            | crate::models::BackendId::Gemini
+            | crate::models::BackendId::Antigravity => {
                 if let Some(token) = &account.access_token {
                     if account
                         .expires_at
@@ -194,6 +197,44 @@ impl TokenManager {
                 );
                 // xAI rotates the refresh token on every refresh: persist the rotated token
                 // immediately so subsequent refreshes never replay a consumed token.
+                self.store.update_tokens(
+                    account_id,
+                    tokens
+                        .refresh_token
+                        .as_deref()
+                        .filter(|s| !s.is_empty())
+                        .or(Some(refresh_token.as_str())),
+                    Some(&tokens.access_token),
+                    expires_at,
+                    None,
+                    None,
+                );
+                Ok(tokens.access_token)
+            }
+            crate::models::BackendId::Gemini => {
+                let tokens = crate::gemini::refresh(&self.client, &refresh_token)
+                    .await
+                    .map_err(|e| TokenError::RefreshFailed(e.to_string()))?;
+                let expires_at = crate::gemini::token_expires_at(tokens.expires_in, now_ms());
+                self.store.update_tokens(
+                    account_id,
+                    tokens
+                        .refresh_token
+                        .as_deref()
+                        .filter(|s| !s.is_empty())
+                        .or(Some(refresh_token.as_str())),
+                    Some(&tokens.access_token),
+                    expires_at,
+                    None,
+                    None,
+                );
+                Ok(tokens.access_token)
+            }
+            crate::models::BackendId::Antigravity => {
+                let tokens = crate::antigravity::refresh(&self.client, &refresh_token)
+                    .await
+                    .map_err(|e| TokenError::RefreshFailed(e.to_string()))?;
+                let expires_at = crate::antigravity::token_expires_at(tokens.expires_in, now_ms());
                 self.store.update_tokens(
                     account_id,
                     tokens
