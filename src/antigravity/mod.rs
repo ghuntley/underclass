@@ -3,6 +3,7 @@
 // (/v1/messages) and OpenAI (/v1/chat/completions, /v1/responses) surfaces.
 // Protocol adapted from badrisnarayanan/antigravity-claude-proxy (MIT License).
 
+pub mod search;
 pub mod translate;
 
 use crate::antigravity::translate::{
@@ -495,7 +496,12 @@ pub fn default_catalog() -> Vec<ModelInfo> {
     ]
 }
 
-fn parse_retry_delay_ms(body_text: &str, headers: &HeaderMap, default_ms: i64, now_ms: i64) -> i64 {
+pub(crate) fn parse_retry_delay_ms(
+    body_text: &str,
+    headers: &HeaderMap,
+    default_ms: i64,
+    now_ms: i64,
+) -> i64 {
     if let Some(ra) = headers
         .get(http::header::RETRY_AFTER)
         .and_then(|v| v.to_str().ok())
@@ -556,7 +562,7 @@ impl AntigravityBackend {
                 .unwrap_or_default(),
         };
 
-        let turn = match build_cloudcode_request(req.endpoint, req.body, &project_id) {
+        let mut turn = match build_cloudcode_request(req.endpoint, req.body, &project_id) {
             Ok(t) => t,
             Err(e) => {
                 return CustomResult::Respond(json_error(
@@ -566,6 +572,15 @@ impl AntigravityBackend {
                 ));
             }
         };
+
+        // Google Search grounding only works on Gemini models; route web_search requests
+        // to the account's best Gemini Flash model while preserving the client-facing model name.
+        if turn.web_search && !turn.model.to_ascii_lowercase().starts_with("gemini") {
+            let search_model =
+                search::resolve_search_model(req.client, &req.account.id, req.token, &project_id)
+                    .await;
+            turn.payload["model"] = Value::String(search_model);
+        }
 
         let origins = cloudcode_origins();
         let mut last_err: Option<(u16, String, HeaderMap)> = None;
@@ -643,6 +658,7 @@ impl AntigravityBackend {
                     acc.text.push_str(&parts.text);
                     acc.thinking.push_str(&parts.thinking);
                     acc.tool_calls.extend(parts.tool_calls);
+                    search::merge_grounding_metadata(&mut acc.grounding, parts.grounding);
                     if parts.finish_reason.is_some() {
                         acc.finish_reason = parts.finish_reason;
                     }
@@ -653,6 +669,10 @@ impl AntigravityBackend {
                         acc.output_tokens = parts.output_tokens;
                     }
                 }
+            }
+
+            if !acc.grounding.is_empty() {
+                search::resolve_grounding_metadata_urls(&mut acc.grounding).await;
             }
 
             if turn.stream {
@@ -688,7 +708,7 @@ impl AntigravityBackend {
     }
 }
 
-fn json_error(status: StatusCode, message: &str, code: &str) -> Response {
+pub(crate) fn json_error(status: StatusCode, message: &str, code: &str) -> Response {
     (
         status,
         axum::Json(json!({

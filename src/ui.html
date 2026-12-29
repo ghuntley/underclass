@@ -521,6 +521,22 @@ function quota(a) {
     const hours = Math.round(w.limit_window_seconds / 3600);
     meter(!hours ? 'Usage' : hours === 168 ? '7d' : hours + 'h',w.used_percent,w.reset_at * 1000);
   }
+  if (a.web_search) {
+    const ws = a.web_search;
+    const line = el('small');
+    if (ws.status === 'cooling') {
+      const timer = el('span');
+      timer.dataset.cooling = received + ws.cooling_remaining_ms;
+      line.className = 'warn';
+      line.append('Search cooling · ', timer, ` (${ws.requests_24h}/24h)`);
+      if (ws.last_error) line.title = ws.last_error;
+    } else {
+      line.textContent = ws.requests_total > 0
+        ? `Search: ${ws.requests_24h}/24h (${ws.requests_total} total)`
+        : 'Search: ready';
+    }
+    box.append(line);
+  }
   if (!box.children.length) box.append(el('span',o?.status || (usage ? 'Unavailable' : '—'),'muted'));
   if (resets(a) != null) {
     const credits = el('small',`${resets(a)} banked reset${resets(a) === 1 ? '' : 's'}`);

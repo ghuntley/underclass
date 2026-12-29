@@ -135,6 +135,7 @@ Run `underclass top` (or `utop` from the Nix package) in a second terminal while
 | `POST /v1/images/generations` | proxy key | Gemini image generation (Nano Banana) |
 | `POST /v1/music/generations` | proxy key | Gemini music generation (Lyria 3.5) |
 | `POST /v1/videos/generations` | proxy key | Gemini video generation (Veo) |
+| `POST /v1/web_search` | proxy key | Pooled Google Search grounding via Antigravity accounts (alias: `POST /v1/search`) |
 | `GET /v1/models` | proxy key | union catalog with merged limits |
 | `GET /` | none | web UI |
 | `GET /admin/api/state` | admin token | accounts, catalog, last 200 requests |
@@ -172,11 +173,13 @@ Both backends are native; no sidecar is needed. See [ADR 0027](docs/adr/0027-gem
 | backend | upstream | models | endpoints |
 |---|---|---|---|
 | `gemini` | consumer Gemini app, RobinService over HTTP/2 gRPC | `gemini-neon`, `gemini-carbon`, `gemini-helium`, `gemini-auto` | `/v1/chat/completions`, `/v1/responses`, `/v1/images/generations`, `/v1/music/generations`, `/v1/videos/generations` |
-| `antigravity` | Google Antigravity, Cloud Code Assist | `claude-opus-5-5-high`, `claude-opus-5-5-medium`, `claude-opus-5-5-low`, `claude-sonnet-5-5-high`, `claude-sonnet-5-5-medium`, `claude-sonnet-5-5-low` | `/v1/messages`, `/v1/messages/count_tokens`, `/v1/chat/completions`, `/v1/responses` |
+| `antigravity` | Google Antigravity, Cloud Code Assist | `claude-opus-5-5-high`, `claude-opus-5-5-medium`, `claude-opus-5-5-low`, `claude-sonnet-5-5-high`, `claude-sonnet-5-5-medium`, `claude-sonnet-5-5-low` | `/v1/messages`, `/v1/messages/count_tokens`, `/v1/chat/completions`, `/v1/responses`, `/v1/web_search` (`/v1/search`) |
 
 Chat, Responses, and Messages support streaming and non-streaming requests. Gemini accepts inline image and PDF input. Antigravity on the Anthropic surface requires the same Claude Code client headers as the Claude Code backend; other clients can use the OpenAI surface. Antigravity translates requests rather than forwarding them verbatim.
 
 Send `{"prompt": "..."}` to any of the three generation endpoints; they use the Gemini backend and return base64 in `b64_json`.
+
+**Web search (Antigravity).** `POST /v1/web_search` (alias `POST /v1/search`) proxies Google Search grounding across all active Antigravity accounts so a single Antigravity subscription enables web search for any harness or model. Requests accept `{"query": "...", "max_results": 10, "allowed_domains": [], "blocked_domains": [], "model": "..."}` and return `{"query", "queries", "answer", "results": [{"title", "url", "snippet"}], "citations": [{"url", "title", "text", "start_index", "end_index"}], "model", "account"}`. Vertex AI redirect URLs (`vertexaisearch.cloud.google.com/grounding-api-redirect/*`) are resolved to final destinations via no-redirect `HEAD`. Search requests rotate LRU across all Antigravity accounts and track search quota/cooldown in a separate `web_search_state` table (surfaced in `/admin/api/state` and the WebUI accounts view) so search 429s fail over without marking the account cooling for chat. Inline `web_search` tools (`web_search_20250305` on `/v1/messages`, `web_search` / `web_search_preview` on `/v1/responses`, `web_search_options` on `/v1/chat/completions`) also route to the account's best Gemini Flash model via Cloud Code Assist and emit Anthropic `server_tool_use` / `web_search_tool_result` blocks or OpenAI `web_search_call` + `url_citation` annotations. The consumer `gemini` backend (RobinService) grounds natively inside the Gemini web app rather than via a Cloud Code `googleSearch` tool parameter.
 
 **Sign-in.** Each backend needs its own Google OAuth client in the runtime environment:
 

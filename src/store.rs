@@ -2,7 +2,7 @@ use crate::models::{Account, AccountStatus, BackendId, Binding, ModelInfo};
 use crate::stats::{self, CountRow, Dim, Interval, Series, TallyRow, Totals};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -119,6 +119,15 @@ pub struct UsageSummary {
     pub output_tokens: i64,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WebSearchState {
+    pub account_id: String,
+    pub reset_at: i64,
+    pub requests_total: i64,
+    pub last_used_at: i64,
+    pub last_error: Option<String>,
+}
+
 pub struct Store {
     conn: Mutex<Connection>,
 }
@@ -213,6 +222,13 @@ fn schema() -> &'static str {
         totals TEXT NOT NULL,
         computed_at INTEGER NOT NULL,
         PRIMARY KEY (day, dim, key)
+    );
+    CREATE TABLE IF NOT EXISTS web_search_state (
+        account_id TEXT PRIMARY KEY,
+        reset_at INTEGER NOT NULL DEFAULT 0,
+        requests_total INTEGER NOT NULL DEFAULT 0,
+        last_used_at INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT
     );
     "#
 }
@@ -862,6 +878,104 @@ impl Store {
             params![id],
         )
         .expect("delete reset attempt of account");
+        conn.execute(
+            "DELETE FROM web_search_state WHERE account_id = ?1",
+            params![id],
+        )
+        .expect("delete web search state of account");
+    }
+
+    pub fn get_web_search_state(&self, account_id: &str) -> WebSearchState {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT account_id, reset_at, requests_total, last_used_at, last_error FROM web_search_state WHERE account_id = ?1",
+            params![account_id],
+            |row| {
+                Ok(WebSearchState {
+                    account_id: row.get(0)?,
+                    reset_at: row.get(1)?,
+                    requests_total: row.get(2)?,
+                    last_used_at: row.get(3)?,
+                    last_error: row.get(4)?,
+                })
+            },
+        )
+        .optional()
+        .expect("query web search state")
+        .unwrap_or_else(|| WebSearchState {
+            account_id: account_id.to_string(),
+            ..Default::default()
+        })
+    }
+
+    pub fn list_web_search_states(&self) -> std::collections::HashMap<String, WebSearchState> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn
+            .prepare("SELECT account_id, reset_at, requests_total, last_used_at, last_error FROM web_search_state")
+            .expect("prepare web_search_state");
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(WebSearchState {
+                    account_id: row.get(0)?,
+                    reset_at: row.get(1)?,
+                    requests_total: row.get(2)?,
+                    last_used_at: row.get(3)?,
+                    last_error: row.get(4)?,
+                })
+            })
+            .expect("query web_search_state");
+        let mut map = std::collections::HashMap::new();
+        for row in rows {
+            if let Ok(st) = row {
+                map.insert(st.account_id.clone(), st);
+            }
+        }
+        map
+    }
+
+    pub fn record_web_search_success(&self, account_id: &str, now_ms: i64) {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO web_search_state (account_id, reset_at, requests_total, last_used_at, last_error)
+             VALUES (?1, 0, 1, ?2, NULL)
+             ON CONFLICT(account_id) DO UPDATE SET
+               reset_at = CASE WHEN web_search_state.reset_at <= ?2 THEN 0 ELSE web_search_state.reset_at END,
+               requests_total = web_search_state.requests_total + 1,
+               last_used_at = ?2,
+               last_error = NULL",
+            params![account_id, now_ms],
+        )
+        .expect("record web search success");
+    }
+
+    pub fn record_web_search_cooldown(
+        &self,
+        account_id: &str,
+        until_ms: i64,
+        error: &str,
+        now_ms: i64,
+    ) {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO web_search_state (account_id, reset_at, requests_total, last_used_at, last_error)
+             VALUES (?1, ?2, 0, ?3, ?4)
+             ON CONFLICT(account_id) DO UPDATE SET
+               reset_at = ?2,
+               last_used_at = ?3,
+               last_error = ?4",
+            params![account_id, until_ms, now_ms, error],
+        )
+        .expect("record web search cooldown");
+    }
+
+    pub fn count_web_search_requests_since(&self, account_id: &str, since_ms: i64) -> i64 {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT COUNT(*) FROM usage_records WHERE account_id = ?1 AND endpoint = '/v1/web_search' AND ts >= ?2",
+            params![account_id, since_ms],
+            |row| row.get(0),
+        )
+        .unwrap_or(0)
     }
 
     /// @cc [owner:ghuntley,label:persistence] reset-attempt-idempotency
@@ -1283,5 +1397,50 @@ fn status_str(s: AccountStatus) -> &'static str {
         AccountStatus::Cooling => "cooling",
         AccountStatus::AuthError => "auth_error",
         AccountStatus::Disabled => "disabled",
+    }
+}
+
+#[cfg(test)]
+mod web_search_state_tests {
+    use super::*;
+
+    #[test]
+    fn web_search_cooldown_is_isolated_from_chat_account_status() {
+        let store = Store::in_memory().unwrap();
+        let now = crate::models::now_ms();
+        let acct = Account {
+            id: "ag-1".into(),
+            backend: BackendId::Antigravity,
+            label: "ag@example.com".into(),
+            refresh_token: Some("rt".into()),
+            access_token: Some("at".into()),
+            expires_at: now + 3_600_000,
+            token_refreshed_at: now,
+            account_id: None,
+            residency: Some("proj-1".into()),
+            enterprise_url: None,
+            plan: None,
+            status: AccountStatus::Healthy,
+            disabled_reason: None,
+            reset_at: 0,
+            created_at: now,
+            updated_at: now,
+        };
+        store.upsert_account(&acct);
+
+        store.record_web_search_success("ag-1", now);
+        let ws = store.get_web_search_state("ag-1");
+        assert_eq!(ws.requests_total, 1);
+        assert_eq!(ws.reset_at, 0);
+
+        store.record_web_search_cooldown("ag-1", now + 60_000, "RESOURCE_EXHAUSTED", now + 10);
+        let ws2 = store.get_web_search_state("ag-1");
+        assert_eq!(ws2.reset_at, now + 60_000);
+        assert_eq!(ws2.last_error.as_deref(), Some("RESOURCE_EXHAUSTED"));
+
+        // Chat account status must remain Healthy with reset_at == 0
+        let reloaded = store.get_account("ag-1").unwrap();
+        assert_eq!(reloaded.status, AccountStatus::Healthy);
+        assert_eq!(reloaded.reset_at, 0);
     }
 }

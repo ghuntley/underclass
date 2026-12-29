@@ -333,6 +333,14 @@ async fn async_serve(bind_override: Option<String>) -> Result<(), Box<dyn std::e
         .route("/images/generations", axum::routing::post(proxy::infer))
         .route("/music/generations", axum::routing::post(proxy::infer))
         .route("/videos/generations", axum::routing::post(proxy::infer))
+        .route(
+            "/web_search",
+            axum::routing::post(antigravity::search::handle_web_search),
+        )
+        .route(
+            "/search",
+            axum::routing::post(antigravity::search::handle_web_search),
+        )
         .route("/messages", axum::routing::post(proxy::messages))
         .route(
             "/messages/count_tokens",

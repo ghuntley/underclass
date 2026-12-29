@@ -53,6 +53,26 @@ fn account_view(state: &AppState, account: &crate::models::Account) -> serde_jso
         .filter(|b| b.account_id == account.id)
         .count();
     drop(pool);
+    let now = now_ms();
+    let web_search = if account.backend == BackendId::Antigravity {
+        let ws = state.store.get_web_search_state(&account.id);
+        let cooling_ms = (ws.reset_at - now).max(0);
+        let status = if cooling_ms > 0 { "cooling" } else { "healthy" };
+        let requests_24h = state
+            .store
+            .count_web_search_requests_since(&account.id, now - 86_400_000);
+        Some(json!({
+            "status": status,
+            "reset_at": ws.reset_at,
+            "cooling_remaining_ms": cooling_ms,
+            "requests_total": ws.requests_total,
+            "requests_24h": requests_24h,
+            "last_used_at": ws.last_used_at,
+            "last_error": ws.last_error,
+        }))
+    } else {
+        None
+    };
     json!({
         "id": account.id,
         "backend": account.backend.as_str(),
@@ -60,7 +80,7 @@ fn account_view(state: &AppState, account: &crate::models::Account) -> serde_jso
         "label": account.label,
         "status": account.status,
         "reset_at": account.reset_at,
-        "cooling_remaining_ms": (account.reset_at - now_ms()).max(0),
+        "cooling_remaining_ms": (account.reset_at - now).max(0),
         "inflight": inflight,
         "sticky_sessions": binding_count,
         "account_id": account.account_id,
@@ -68,6 +88,7 @@ fn account_view(state: &AppState, account: &crate::models::Account) -> serde_jso
         "created_at": account.created_at,
         "usage": state.resets.snapshot(&account.id),
         "observation": state.observations.lock().unwrap().get(&account.id).cloned(),
+        "web_search": web_search,
     })
 }
 
