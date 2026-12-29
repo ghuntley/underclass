@@ -3,621 +3,933 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>underclass — codex/copilot pool</title>
+<title>underclass — Codex, Copilot, Claude, Grok, Gemini &amp; Antigravity pool</title>
 <style>
-  :root { color-scheme: dark; }
-  * { box-sizing: border-box; }
-  body { font-family: ui-sans-serif, system-ui, sans-serif; margin: 0; background: #0d1117; color: #e6edf3; }
-  main { max-width: 1080px; margin: 0 auto; padding: 24px; }
-  h1 { font-size: 1.3rem; } h1 small { color: #8b949e; font-weight: normal; }
-  h2 { font-size: 1rem; margin: 28px 0 8px; color: #c9d1d9; }
-  button { background: #21262d; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 0.85rem; }
-  button:hover { background: #30363d; }
-  button.primary { background: #1f6feb; border-color: #1f6feb; color: #fff; }
-  button.danger:hover { background: #b62324; border-color: #b62324; }
-  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #21262d; }
-  th { color: #8b949e; font-weight: 500; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; }
-  .healthy { background: #12331f; color: #3fb950; }
-  .cooling { background: #3d2e00; color: #d29922; }
-  .auth_error { background: #441418; color: #f85149; }
-  .disabled { background: #21262d; color: #8b949e; }
-  dialog { background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 10px; padding: 20px; min-width: 380px; }
-  dialog::backdrop { background: rgba(0,0,0,.6); }
-  input, select, textarea { background: #0d1117; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 8px; width: 100%; font-size: 0.9rem; }
-  label { display: block; margin: 12px 0 4px; font-size: 0.8rem; color: #8b949e; }
-  .row { display: flex; gap: 8px; align-items: center; }
-  .code { font-family: ui-monospace, monospace; font-size: 1.4rem; letter-spacing: 2px; background: #0d1117; padding: 10px; border-radius: 6px; text-align: center; margin: 10px 0; }
-  pre { background: #0d1117; border: 1px solid #21262d; border-radius: 6px; padding: 12px; overflow: auto; font-size: 0.78rem; }
-  .muted { color: #8b949e; font-size: 0.8rem; }
-  .spin { display: inline-block; animation: spin 1s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  section.card { background: #161b22; border: 1px solid #21262d; border-radius: 10px; padding: 16px; margin-top: 16px; }
-  .bad { color: #f85149; }
-  .strip { display: flex; align-items: flex-end; gap: 1px; height: 80px; margin: 10px 0 4px; border-bottom: 1px solid #30363d; }
-  .strip > div { flex: 1 1 0; display: flex; flex-direction: column-reverse; min-width: 1px; height: 100%; }
-  .strip span { display: block; width: 100%; }
-  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.75rem; color: #8b949e; }
-  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
-  .k-overloaded { background: #f85149; } .k-policy_blocked { background: #a371f7; } .k-quota_exhausted { background: #d29922; }
-  .k-retries_exhausted { background: #db6d28; } .k-upstream_failed { background: #8b949e; } .k-quota_cooling { background: #e3b341; }
-  .k-pool_saturated { background: #58a6ff; }
+:root {
+  color-scheme: dark;
+  --bg: #0b0f15; --panel: #121820; --line: #28313d; --raised: #1b2430;
+  --text: #ecf1f8; --muted: #a1afc1; --accent: #63e3c1; --warn: #f5c16b; --red: #ff8896;
+  font: 14px/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  background: var(--bg); color: var(--text); accent-color: var(--accent);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body, h1, h2, h3, p, pre { margin: 0 }
+h1 { font-size: 1.32rem; letter-spacing: -.04em }
+h2 { font-size: 1.13rem; letter-spacing: -.02em }
+h3 { font-size: 1rem }
+p, small, .muted, label { color: var(--muted); font-size: .89rem }
+a, .good { color: var(--accent) }
+.warn { color: var(--warn) }
+.bad, .danger { color: var(--red) }
+button, input, textarea, select, pre {
+  font: inherit; font-size: .92rem; color: inherit; background: var(--bg); border: 1px solid #354151;
+  border-radius: 7px; padding: 7px 10px; min-width: 0; max-width: 100%;
+}
+input, select, button { min-height: 36px }
+input, select, textarea { color: var(--text) }
+input::placeholder { color: #8998ab }
+input[type=checkbox] { min-height: 0; margin: 0; width: 15px; height: 15px }
+label { display: grid; gap: 5px; min-width: 0 }
+button { cursor: pointer; background: var(--raised); font-weight: 550; white-space: nowrap }
+button:hover:not(:disabled) { border-color: var(--muted); filter: brightness(1.15) }
+button.primary { color: #06241f; background: var(--accent); border-color: transparent }
+button:disabled, input:disabled { opacity: .55; cursor: default }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+code, pre, textarea, .mono, .metric b { font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace }
+pre, textarea { display: block; padding: 14px; width: 100%; line-height: 1.6; overflow: auto; tab-size: 2 }
+textarea { resize: vertical }
+pre { max-height: 390px }
+.wrap { width: min(1360px, 94%); margin: auto }
+.row, .bar, .check { display: flex; align-items: center; flex-wrap: wrap; gap: 9px }
+.bar { justify-content: space-between; gap: 14px }
+.stack { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px }
+header { position: sticky; top: 0; z-index: 3; background: #0e131bf7; border-bottom: 1px solid var(--line) }
+header .wrap { padding: 15px 0 }
+header svg { color: var(--accent) }
+#connection { font-size: .84rem; margin-right: 6px }
+#connection::before, .status::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 100%; background: currentColor }
+main { padding-bottom: 48px }
+[role=tablist] { display: flex; overflow: auto; gap: 24px; margin-bottom: 22px; border-bottom: 1px solid var(--line) }
+[role=tab] { padding: 17px 2px 14px; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; outline-offset: -3px }
+[role=tab][aria-selected=true] { color: var(--accent); border-color: currentColor }
+.count { display: inline-block; margin-left: 5px; padding: 1px 7px; font-size: .79rem; border-radius: 6px; background: var(--raised); color: var(--muted) }
+.count:empty, [role=alert]:empty { display: none }
+[role=alert] { color: var(--red); overflow-wrap: anywhere }
+#notice:not(:empty) { margin-bottom: 14px }
+.card, dialog { padding: 19px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; color: var(--text) }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(128px,1fr)); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; gap: 1px; background: var(--line) }
+.metric { padding: 13px 15px; background: #10151d }
+@media (min-width: 781px) and (max-width: 1020px) {
+  .metrics { grid-template-columns: repeat(4,minmax(0,1fr)) }
+  .metric:nth-child(7) { grid-column: span 2 }
+  #usageTotals { grid-template-columns: repeat(5,minmax(0,1fr)) }
+}
+.pager { justify-self: center }
+.metric small { display: block; font-size: .78rem; letter-spacing: .055em; text-transform: uppercase; font-weight: 600 }
+.metric b { display: block; font-size: 1.55rem; font-weight: 550; margin-top: 4px; overflow-wrap: anywhere }
+.pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 99px; font-size: .83rem; font-weight: 550; white-space: nowrap; background: color-mix(in srgb, currentColor 9%, transparent); border: 1px solid color-mix(in srgb, currentColor 19%, transparent) }
+button.pill { min-height: 32px; gap: 9px; padding: 4px 12px }
+.pill[aria-pressed=true] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor }
+.codex { color: #64e3b3 } .copilot { color: #c2a6ff } .claude { color: #ffa981 }
+.grok { color: #d2dce8 } .gemini { color: #82bbff } .antigravity { color: #f499cd }
+.scroll { overflow-x: auto; margin-inline: -19px; scrollbar-color: #405063 transparent }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; white-space: nowrap }
+th, td { padding: 11px 13px; text-align: left; border-bottom: 1px solid var(--line) }
+th:first-child, td:first-child { padding-left: 19px }
+th:last-child, td:last-child { padding-right: 19px }
+th { font-size: .8rem; color: var(--muted); font-weight: 550; background: #161e28; border-top: 1px solid var(--line) }
+tr:hover { background: #ffffff04 }
+.num, .numbers :is(td,th):not(:first-child) { text-align: right }
+.empty { padding: 32px 16px; text-align: center; white-space: normal; color: var(--muted) }
+td button { min-height: 30px; padding: 4px 8px; font-size: .84rem }
+td small { display: block; margin-top: 3px; font-size: .81rem }
+.meter { display: grid; grid-template-columns: minmax(25px,auto) 80px 38px; align-items: center; gap: 6px; font-size: .81rem }
+progress { width: 100%; height: 8px; accent-color: var(--accent) }
+progress.high { accent-color: var(--warn) }
+.filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(205px,100%),1fr)); gap: 12px; align-items: end }
+.check { gap: 6px; min-height: 32px; cursor: pointer }
+#usageForm .row { column-gap: 17px }
+#chart { position: relative }
+#strip { display: flex; height: 130px; align-items: stretch; border-bottom: 1px solid #475566; background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--line) calc(25% - 1px) 25%) }
+.bucket { flex: 1; display: flex; flex-direction: column-reverse; border-bottom: 2px solid #455162; min-width: 0; cursor: crosshair }
+.bucket:hover { background: #ffffff14 }
+.bucket i { margin-inline: min(2px, 6%); min-height: 2px }
+#tip { position: absolute; bottom: 40%; pointer-events: none; white-space: pre-line; width: max-content; max-width: 100%; padding: 10px 14px; background: #060a10; border: 1px solid #455162; border-radius: 8px; font-size: .85rem; box-shadow: 0 6px 18px #0006 }
+#legend { gap: 8px 17px; font-size: .85rem }
+#legend i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px }
+dialog { width: min(440px,94%); padding: 24px; overflow-wrap: anywhere; box-shadow: 0 18px 70px #0009 }
+dialog::backdrop { background: #03070dc9 }
+dialog h2 { margin-bottom: 14px }
+#flowUserCode { font: 600 1.4rem monospace; letter-spacing: .08em }
+@media (max-width: 780px) {
+  header .wrap { padding: 10px 0; gap: 8px }
+  header .row, .tools { gap: 6px }
+  header .brand, .tools { width: 100% }
+  #connection { margin-left: auto }
+  header button { flex: auto; padding-inline: 6px; font-size: .83rem }
+  [role=tablist] { gap: 16px; margin-bottom: 14px }
+  .card { padding: 13px }
+  .scroll { margin-inline: -13px }
+  .metrics { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .metric { padding: 9px 12px }
+  .metric:last-child:nth-child(odd) { grid-column: 1/-1 }
+  .row > :is(input,select) { flex: auto }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; scroll-behavior: auto !important }
+}
 </style>
 </head>
 <body>
-<main>
-  <h1>underclass <small>pooled codex + copilot subscriptions</small></h1>
-
-  <section class="card">
-    <div class="row" style="justify-content: space-between">
-      <h2 style="margin:0">Accounts</h2>
-      <div class="row">
-        <button onclick="startFlow()">Add account</button>
-        <button onclick="refreshCopilotCatalog()">Refresh Copilot catalog</button>
+<header>
+  <div class="wrap bar">
+    <div class="row brand">
+      <svg width="29" height="29" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" aria-hidden="true"><path d="M2 9 15 2l13 7-13 7Z"/><path d="m2 15 13 7 13-7M2 21l13 7 13-7"/></svg>
+      <h1>underclass</h1>
+      <span id="connection" class="muted">Not connected</span>
+    </div>
+    <div class="row tools">
+      <button id="pause" title="Toggle automatic pool refresh every 5 seconds">Pause</button>
+      <button id="refresh">Refresh</button>
+      <button id="add" class="primary">+ Add account</button>
+      <button id="tokenButton">Token</button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div role="tablist" aria-label="Pool console">
+    <button role="tab" id="poolTab" aria-controls="overview">Overview <span class="count" id="accountCount"></span></button>
+    <button role="tab" id="statsTab" aria-controls="statistics">Statistics <span class="count" id="statsCount" title="Requests in query"></span></button>
+    <button role="tab" id="usageTab" aria-controls="accounting">Token Accounting <span class="count" id="usageCount" title="Attempts in query"></span></button>
+    <button role="tab" id="catalogTab" aria-controls="catalog">Catalog &amp; Connect <span class="count" id="modelCount" title="Catalog entries"></span></button>
+  </div>
+  <p id="notice" role="alert"></p>
+  <div role="tabpanel" id="overview" aria-labelledby="poolTab" class="stack">
+    <section class="card stack">
+      <div class="bar"><h2>Pool overview</h2><small>Healthy / total by backend</small></div>
+      <div id="poolTotals" class="metrics"></div>
+      <div class="row" id="pills" role="group" aria-label="Filter accounts by backend"></div>
+    </section>
+    <section class="card stack">
+      <div class="bar">
+        <h2>Accounts <span class="count" id="filteredCount"></span></h2>
+        <div class="row">
+          <input type="search" id="search" aria-label="Search label or account ID" placeholder="Search label or ID">
+          <select id="backend" aria-label="Filter backend"><option value="">All backends</option></select>
+          <select id="status" aria-label="Filter account status"><option value="">All statuses</option></select>
+        </div>
       </div>
-    </div>
-    <table id="accounts">
-      <thead><tr><th>label</th><th>backend</th><th>plan</th><th>status</th><th>in-flight</th><th>sticky sessions</th><th>renews in</th><th>quota</th><th>Codex usage</th><th>banked resets</th><th></th></tr></thead>
-      <tbody></tbody>
-    </table>
-    <p class="muted">Healthy accounts serve requests. Quota exhaustion moves an account to <b>cooling</b> until its window resets — it stays configured. <b>auth error</b> accounts need re-login.</p>
-  </section>
-
-  <section class="card">
-    <h2 style="margin-top:0">Statistics</h2>
-    <p class="muted">Requests, sessions (prompt-cache keys), tokens, concurrency, stream outcomes, and upstream events — capacity (<i>overloaded</i>), policy refusals, quota — over time. Times in UTC.</p>
-    <div class="row" style="flex-wrap:wrap">
-      <select id="statsRange" aria-label="Range" style="width:auto">
-        <option value="24h|hour">24 hours (hourly)</option>
-        <option value="7d|hour">7 days (hourly)</option>
-        <option value="30d|day">30 days (daily)</option>
-        <option value="90d|day" selected>90 days (daily)</option>
-        <option value="1y|day">1 year (daily)</option>
-        <option value="2y|day">2 years (daily)</option>
-      </select>
-      <select id="statsBy" aria-label="Group by" style="width:auto">
-        <option value="total">over time</option>
-        <option value="model">by model</option>
-        <option value="account">by account</option>
-      </select>
-      <button onclick="loadStats()">Query</button>
-    </div>
-    <p id="statsTotals" class="muted"></p>
-    <div id="statsStrip" class="strip" aria-label="Upstream events per bucket"></div>
-    <div id="statsLegend" class="legend"></div>
-    <table id="statsTable" style="margin-top:12px"><thead><tr><th></th><th>requests</th><th>sessions</th><th>tokens in</th><th>tokens out</th><th>peak</th><th>mean</th><th>failed</th><th>overloaded</th><th>policy</th><th>quota</th><th>cooling</th><th>saturated</th></tr></thead><tbody></tbody></table>
-  </section>
-
-  <section class="card">
-    <h2 style="margin-top:0">Token accounting</h2>
-    <p class="muted">Upstream reported tokens. Requests without usage are counted as unknown. Default range: current UTC month.</p>
-    <div class="row" style="flex-wrap:wrap">
-      <input id="usageFrom" type="datetime-local" aria-label="From UTC" title="From UTC">
-      <input id="usageTo" type="datetime-local" aria-label="To UTC" title="To UTC">
-      <input id="usageModel" placeholder="model" aria-label="Model">
-      <input id="usageAccount" list="usageAccounts" placeholder="account ID" aria-label="Account ID">
-      <datalist id="usageAccounts"></datalist>
-      <input id="usageKey" placeholder="prompt cache key" aria-label="Prompt cache key">
-      <label><input id="usageMissingKey" type="checkbox"> no cache key</label>
-      <button onclick="loadUsage()">Query</button>
-    </div>
-    <div class="row" style="flex-wrap:wrap;margin-top:8px">
-      <label><input id="groupModel" type="checkbox" checked> model</label>
-      <label><input id="groupAccount" type="checkbox" checked> account</label>
-      <label><input id="groupKey" type="checkbox"> cache key</label>
-    </div>
-    <p id="usageTotals" class="muted"></p>
-    <table id="usageGroups"><thead><tr><th>model</th><th>account</th><th>cache key</th><th>requests</th><th>unknown</th><th>input</th><th>output</th></tr></thead><tbody></tbody></table>
-    <button id="usageMoreGroups" onclick="loadMoreUsageGroups()">More groups</button>
-    <h2>Request details</h2>
-    <table id="usageDetails"><thead><tr><th>time</th><th>request id</th><th>model</th><th>account</th><th>cache key</th><th>status</th><th>input</th><th>output</th></tr></thead><tbody></tbody></table>
-    <button id="usageMore" onclick="loadMoreUsage()">More requests</button>
-  </section>
-
-  <section class="card">
-    <h2 style="margin-top:0">Recent requests</h2>
-    <table id="requests">
-      <thead><tr><th>time</th><th>request id</th><th>model</th><th>backend</th><th>account</th><th>sticky</th><th>status</th><th>ms</th></tr></thead>
-      <tbody></tbody>
-    </table>
-  </section>
-
-  <section class="card">
-    <h2 style="margin-top:0">Use with opencode</h2>
-    <p class="muted">Run <code>underclass connect</code>, or paste this into <code>~/.config/opencode/opencode.json</code>:</p>
-    <pre id="snippet"></pre>
-    <button onclick="copySnippet()">Copy</button>
-  </section>
-
-  <section class="card">
-    <h2 style="margin-top:0">Model catalog</h2>
-    <label>backend</label>
-    <select id="catalogBackend" onchange="loadCatalog()">
-      <option value="codex">codex</option>
-      <option value="copilot">copilot</option>
-      <option value="claude">claude</option>
-      <option value="grok">grok</option>
-      <option value="gemini">gemini</option>
-      <option value="antigravity">antigravity</option>
-    </select>
-    <label>models (JSON array of {id, name, context, input, output})</label>
-    <textarea id="catalogEditor" rows="10"></textarea>
-    <div class="row" style="margin-top:8px">
-      <button class="primary" onclick="saveCatalog()">Save catalog</button>
-      <span id="catalogMsg" class="muted"></span>
-    </div>
-  </section>
+      <div class="scroll"><table id="accounts" aria-label="Accounts">
+        <thead><tr><th>Account / Plan</th><th>Backend</th><th>Status</th><th class="num">In flight</th><th class="num">Sticky sessions</th><th>Quota &amp; usage</th><th class="num">Actions</th></tr></thead><tbody></tbody>
+      </table></div>
+      <p>Cooling accounts return after their quota window resets. Re-login to resolve an authentication error. Bars show usage consumed.</p>
+    </section>
+    <section class="card stack">
+      <div class="bar"><h2>Recent requests <span id="recentCount" class="count"></span></h2>
+        <input id="requestFilter" type="search" size="30" aria-label="Filter recent requests" placeholder="Model, backend or status">
+      </div>
+      <div class="scroll"><table id="requests" aria-label="Recent requests">
+        <thead><tr><th>Time</th><th>Request ID</th><th>Model</th><th>Backend</th><th>Account</th><th>Sticky</th><th class="num">Status</th><th class="num">Latency</th></tr></thead><tbody></tbody>
+      </table></div>
+    </section>
+  </div>
+  <div role="tabpanel" id="statistics" hidden aria-labelledby="statsTab" class="stack">
+    <section class="card stack">
+      <div class="bar"><h2>Statistics</h2>
+        <form id="statsForm" class="row">
+          <select id="statsRange" aria-label="Range">
+            <option value="24h|hour">24 hours · hourly</option><option value="7d|hour">7 days · hourly</option>
+            <option value="30d|day">30 days · daily</option><option value="90d|day" selected>90 days · daily</option>
+            <option value="1y|day">1 year · daily</option><option value="2y|day">2 years · daily</option>
+          </select>
+          <select id="statsBy" aria-label="Group by"><option value="total">Over time</option><option value="model">By model</option><option value="account">By account</option></select>
+          <button class="primary">Query</button>
+        </form>
+      </div>
+      <p role="alert" id="statsError"></p>
+      <div class="metrics" id="statsTotals"></div>
+      <div class="bar"><h3>Upstream events</h3><small id="scale"></small></div>
+      <div id="chart">
+        <div id="strip" tabindex="0" role="group" aria-label="Upstream events, use arrow keys to inspect UTC buckets"></div>
+        <div id="tip" hidden role="tooltip"></div>
+        <div class="bar muted"><span id="first"></span><span id="last"></span></div>
+      </div>
+      <div class="row muted" id="legend"></div>
+    </section>
+    <section class="card stack">
+      <div class="bar"><h2>Breakdown</h2><small>UTC · Sessions count distinct prompt-cache keys</small></div>
+      <div class="scroll"><table id="statsTable" class="numbers" aria-label="Statistics breakdown">
+        <thead><tr><th id="dimension">Time</th><th>Requests</th><th>Sessions</th><th>Tokens in</th><th>Tokens out</th><th>Peak</th><th>Mean</th><th title="Failed, incomplete or truncated streams">Failed</th><th>Overload</th><th>Policy</th><th>Quota</th><th>Retries exhausted</th><th>Upstream failed</th><th>Cooling</th><th>Saturated</th></tr></thead><tbody></tbody>
+      </table></div>
+    </section>
+  </div>
+  <div role="tabpanel" hidden id="accounting" aria-labelledby="usageTab" class="stack">
+    <section class="card stack">
+      <div class="bar"><h2>Token accounting</h2><small>Default range: current UTC month · Missing usage counts as unknown</small></div>
+      <form class="stack" id="usageForm">
+        <div class="filters">
+          <label>From · UTC<input id="usageFrom" type="datetime-local"></label>
+          <label>To · UTC<input id="usageTo" type="datetime-local"></label>
+          <label>Model<input id="usageModel" placeholder="All models"></label>
+          <label>Account ID<input id="usageAccount" list="usageAccounts" placeholder="All accounts"></label>
+          <label>Prompt cache key<input id="usageKey" placeholder="Any key"></label>
+        </div>
+        <datalist id="usageAccounts"></datalist>
+        <div class="bar">
+          <label class="check"><input id="usageMissingKey" type="checkbox">No cache key</label>
+          <div class="row" role="group" aria-label="Group by">
+            <small>Group by</small>
+            <label class="check"><input name="group" value="model" type="checkbox" checked>Model</label>
+            <label class="check"><input name="group" value="account_id" type="checkbox" checked>Account</label>
+            <label class="check"><input name="group" value="cache_key" type="checkbox">Cache key</label>
+          </div>
+          <button class="primary">Query</button>
+        </div>
+      </form>
+      <p role="alert" id="usageError"></p>
+      <div class="metrics" id="usageTotals"></div>
+    </section>
+    <section class="card stack">
+      <h2>Grouped usage</h2>
+      <div class="scroll"><table id="usageGroups" aria-label="Grouped usage">
+        <thead><tr><th>Model</th><th>Account</th><th>Cache key</th><th class="num">Attempts</th><th class="num">Unknown</th><th class="num">Input</th><th class="num">Output</th></tr></thead><tbody></tbody>
+      </table></div>
+      <button class="pager" id="usageMoreGroups" hidden>More groups</button>
+    </section>
+    <section class="card stack">
+      <h2>Request details</h2>
+      <div class="scroll"><table id="usageDetails" aria-label="Request details">
+        <thead><tr><th>Time · UTC</th><th>Request ID</th><th>Model</th><th>Account</th><th>Cache key</th><th class="num">Status</th><th class="num">Latency</th><th class="num">Input</th><th class="num">Output</th></tr></thead><tbody></tbody>
+      </table></div>
+      <button class="pager" id="usageMore" hidden>More requests</button>
+    </section>
+  </div>
+  <div role="tabpanel" hidden id="catalog" aria-labelledby="catalogTab" class="stack">
+    <section class="card stack">
+      <div class="bar"><h2>Model catalog</h2><div class="row">
+        <select id="catalogBackend" aria-label="Catalog backend"></select>
+        <button id="syncCatalog">Refresh Copilot catalog</button>
+      </div></div>
+      <label>JSON array · id, name, context, input, output<textarea id="catalogEditor" spellcheck="false" rows="12" disabled></textarea></label>
+      <div class="row"><button id="format">Format &amp; validate</button><button class="primary" id="save">Save catalog</button><span id="catalogMsg" role="status"></span></div>
+    </section>
+    <section class="card stack">
+      <div class="bar"><h2>Connect a client</h2><button id="copySnippet">Copy snippet</button></div>
+      <p>Run <code>underclass connect</code>, or merge this into <code>~/.config/opencode/opencode.json</code>. Replace <code>&lt;proxy-key&gt;</code> with your proxy key, not the admin token.</p>
+      <pre id="snippet"></pre>
+    </section>
+  </div>
 </main>
-
-<dialog id="flowDialog">
+<dialog id="tokenDialog" aria-labelledby="tokenTitle">
+  <h2 id="tokenTitle">Admin token</h2>
+  <form class="stack" id="tokenForm">
+    <p>Use the UI token printed at startup or set via <code>UNDERCLASS_UI_TOKEN</code>. It stays in this browser until you sign out.</p>
+    <label>UI token<input required autofocus id="uiToken" type="password" autocomplete="off"></label>
+    <p role="alert" id="tokenError"></p>
+    <div class="row"><button class="primary">Sign in</button><button type="button" data-close>Cancel</button><button type="button" class="danger" id="signOut">Sign out</button></div>
+  </form>
+</dialog>
+<dialog id="flowDialog" aria-labelledby="flowTitle">
   <h2 id="flowTitle">Add account</h2>
-  <div id="flowIdle">
-    <label>backend</label>
-    <select id="flowBackend">
-      <option value="codex">ChatGPT / Codex</option>
-      <option value="copilot">GitHub Copilot</option>
-      <option value="claude">Claude Code (Anthropic)</option>
-      <option value="grok">xAI / Grok (SuperGrok)</option>
-      <option value="gemini">Google Gemini (AI Pro / Ultra)</option>
-      <option value="antigravity">Google Antigravity (Claude + Gemini)</option>
-    </select>
-    <div id="enterpriseWrap" style="display:none">
-      <label>GitHub Enterprise URL or domain (blank for github.com)</label>
-      <input id="flowEnterprise" placeholder="company.ghe.com">
+  <div class="stack">
+    <form id="flowIdle" class="stack">
+      <label>Backend<select id="flowBackend">
+        <option value="codex">ChatGPT / Codex</option><option value="copilot">GitHub Copilot</option>
+        <option value="claude">Claude Code (Anthropic)</option><option value="grok">xAI / Grok (SuperGrok)</option>
+        <option value="gemini">Google Gemini (AI Pro / Ultra)</option><option value="antigravity">Google Antigravity</option>
+      </select></label>
+      <label hidden id="enterpriseWrap">GitHub Enterprise domain or URL (optional)<input id="flowEnterprise" placeholder="github.com"></label>
+      <p id="guidance"></p><button class="primary">Continue</button>
+    </form>
+    <div id="flowPending" hidden class="stack">
+      <p>Copy this device code, open the verification page and enter the code to approve access.</p>
+      <div class="bar"><code id="flowUserCode"></code><button id="copyCode">Copy code</button></div>
+      <a id="flowVerifyUrl" target="_blank" rel="noopener noreferrer"></a>
     </div>
-    <div class="row" style="margin-top:16px">
-      <button class="primary" onclick="beginFlow()">Continue</button>
-      <button onclick="closeFlow()">Cancel</button>
-    </div>
-  </div>
-  <div id="flowPending" style="display:none">
-    <p>Enter this code at <a id="flowVerifyUrl" target="_blank" rel="noopener"></a></p>
-    <div class="code" id="flowUserCode"></div>
-    <p class="muted"><span class="spin">⠋</span> waiting for authorization…</p>
-    <button onclick="closeFlow()">Cancel</button>
-  </div>
-  <div id="flowAwaitingCode" style="display:none">
-    <p>Sign in at <a id="flowAuthorizeUrl" target="_blank" rel="noopener"></a>, then paste the code it shows.</p>
-    <input id="flowCodeInput" placeholder="code#state">
-    <div class="row" style="margin-top:12px">
-      <button class="primary" onclick="submitFlowCode()">Finish</button>
-      <button onclick="closeFlow()">Cancel</button>
-    </div>
-    <p class="muted">The callback page shows a code like <code>abc123#state</code>. Paste the whole thing.</p>
-  </div>
-  <div id="flowDone" style="display:none">
-    <p>✅ Account authorized.</p>
-    <button class="primary" onclick="closeFlow()">Done</button>
-  </div>
-  <div id="flowFailed" style="display:none">
-    <p id="flowError" style="color:#f85149"></p>
-    <button onclick="closeFlow()">Close</button>
+    <form id="flowAwaitingCode" class="stack" hidden>
+      <a id="flowAuthorizeUrl" target="_blank" rel="noopener noreferrer"></a>
+      <p id="codeHelp"></p>
+      <label>Callback URL or code#state<input type="password" required id="flowCodeInput" autocomplete="off" spellcheck="false"></label>
+      <button class="primary">Finish</button>
+    </form>
+    <p role="status" id="flowMessage"></p>
+    <button data-close id="flowClose">Cancel</button>
   </div>
 </dialog>
-
-<dialog id="tokenDialog">
-  <h2>Admin token</h2>
-  <p class="muted">Paste the UI token printed when underclass started (or set <code>UNDERCLASS_UI_TOKEN</code>).</p>
-  <input id="uiToken" type="password">
-  <div class="row" style="margin-top:14px">
-    <button class="primary" onclick="saveToken()">Save</button>
-  </div>
-</dialog>
-
 <script>
-let flowTimer = null;
-let currentFlowId = null;
-let usageOffset = 0;
-let usageGroupOffset = 0;
-let usageLoaded = false;
-
-function token() { return localStorage.getItem('underclass_token') || ''; }
-function saveToken() {
-  localStorage.setItem('underclass_token', document.getElementById('uiToken').value.trim());
-  document.getElementById('tokenDialog').close();
-  loadState();
+'use strict';
+const $ = id => document.getElementById(id);
+const backends = {codex:'Codex', copilot:'Copilot', claude:'Claude', grok:'Grok', gemini:'Gemini', antigravity:'Antigravity'};
+const statuses = {healthy:'Healthy', cooling:'Cooling', auth_error:'Auth error', disabled:'Disabled'};
+const colors = {healthy:'good', cooling:'warn', auth_error:'bad', disabled:'muted'};
+const number = n => n == null ? '—' : n.toLocaleString();
+const compact = new Intl.NumberFormat(undefined, {notation:'compact', maximumFractionDigits:1});
+const time = ms => new Date(ms).toLocaleTimeString();
+const utc = ms => new Date(ms).toISOString().slice(0,19).replace('T',' ');
+function el(tag, text, cls = '') {
+  const node = document.createElement(tag);
+  node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
 }
-async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    ...opts,
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token(), ...(opts.headers || {}) },
+function button(text, action, cls) {
+  const b = el('button', text, cls);
+  b.onclick = action;
+  return b;
+}
+function metrics(id, items) {
+  $(id).replaceChildren(...items.map(([label, value, cls]) => {
+    const item = el('div', null, 'metric');
+    const amount = el('b', typeof value === 'number' ? compact.format(value) : value, cls);
+    amount.title = number(value);
+    item.append(el('small', label), amount);
+    return item;
+  }));
+}
+function row(...values) {
+  const tr = el('tr');
+  for (const value of values) {
+    const td = tr.insertCell();
+    if (value instanceof Node) td.append(value);
+    else td.textContent = number(value);
+    if (typeof value === 'number' || value?.classList?.contains('num')) td.className = 'num';
+  }
+  return tr;
+}
+function table(id, rows, empty, append = false) {
+  const body = $(id).tBodies[0];
+  if (!append) body.replaceChildren();
+  body.append(...rows);
+  if (!body.rows.length) {
+    const td = body.insertRow().insertCell();
+    td.colSpan = $(id).tHead.rows[0].cells.length;
+    td.className = 'empty';
+    td.textContent = empty;
+  }
+}
+function message(id, text, cls = 'bad') {
+  $(id).textContent = text;
+  $(id).className = cls;
+}
+async function copy(b, source) {
+  const label = b.textContent;
+  b.disabled = true;
+  try { await navigator.clipboard.writeText($(source).textContent); b.textContent = 'Copied'; }
+  catch { b.textContent = 'Select and copy manually'; }
+  setTimeout(() => { b.textContent = label; b.disabled = false; }, 2200);
+}
+$('copyCode').onclick = e => copy(e.currentTarget, 'flowUserCode');
+$('copySnippet').onclick = e => copy(e.currentTarget, 'snippet');
+
+// Authentication and navigation
+const tokenKey = 'underclass_token';
+const token = () => localStorage.getItem(tokenKey);
+function promptToken(error = '') {
+  $('signOut').hidden = !token();
+  $('tokenError').textContent = error;
+  if (!$('tokenDialog').open) $('tokenDialog').showModal();
+}
+/**
+ * @cc [owner:ghuntley,label:security] console-auth
+ * Admin calls MUST use the stored UI token as a Bearer credential and prompt again on 401.
+ */
+async function api(path, method = 'GET', body, signal) {
+  const credential = token();
+  if (!credential) { promptToken(); throw Error('Sign in required'); }
+  const res = await fetch('/admin/api/' + path, {
+    method, signal, redirect:'error', cache:'no-store',
+    headers: {Authorization:'Bearer ' + credential, 'Content-Type':'application/json'},
+    body: JSON.stringify(body)
   });
-  if (res.status === 401) { document.getElementById('tokenDialog').showModal(); throw new Error('unauthorized'); }
-  return res;
-}
-
-function fmtReset(ms, row) {
-  if (row.status !== 'cooling' || ms <= 0) return '—';
-  const s = Math.floor(ms / 1000);
-  const m = Math.floor(s / 60), h = Math.floor(m / 60);
-  if (h > 0) return h + 'h ' + (m % 60) + 'm';
-  if (m > 0) return m + 'm ' + (s % 60) + 's';
-  return s + 's';
-}
-
-function formatQuota(o) {
-  if (!o) return '—';
-  const parts = [];
-  const window = (label, w) => {
-    if (w && typeof w.utilization === 'number') parts.push(label + ' ' + Math.round(w.utilization * 100) + '%');
-  };
-  window('5h', o.five_hour);
-  window('7d', o.seven_day);
-  window('7d fable', o.seven_day_fable);
-  if (o.reset_credits) parts.push(o.reset_credits + ' reset' + (o.reset_credits > 1 ? 's' : ''));
-  if (!parts.length) return o.status || '—';
-  return parts.join(' · ');
-}
-
-async function loadState() {
-  try {
-    const res = await api('/admin/api/state');
-    const data = await res.json();
-    const tbody = document.querySelector('#accounts tbody');
-    tbody.innerHTML = '';
-    for (const a of data.accounts) {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${esc(a.label)}</td><td>${a.backend}</td>
-        <td>${esc(a.plan || (a.observation && a.observation.plan) || '—')}</td>
-        <td><span class="badge ${a.status}">${a.status}</span></td>
-        <td>${a.inflight}</td><td>${a.sticky_sessions}</td>
-        <td>${fmtReset(a.cooling_remaining_ms, a)}</td>
-        <td>${formatQuota(a.observation)}</td>
-        <td>${formatUsage(a.usage)}</td>
-        <td>${formatCredits(a.usage)}</td>
-        <td class="row">
-          ${a.status === 'disabled' ? `<button onclick="acct('${a.id}','enable')">Enable</button>` : `<button onclick="acct('${a.id}','disable')">Disable</button>`}
-          ${a.status === 'auth_error' ? `<button onclick="acct('${a.id}','enable')">Enable</button><button class="primary" onclick="relogin('${a.id}')">Re-login</button>` : ''}
-          ${a.backend !== 'copilot' ? `<button onclick="refreshToken('${a.id}')">Refresh token</button>` : ''}
-          ${a.backend === 'codex' && a.usage && a.usage.available_resets > 0 ? `<button onclick="useReset('${a.id}')">Use reset</button>` : ''}
-          ${a.backend === 'claude' && a.observation && a.observation.reset_credits > 0 ? `<button onclick="useReset('${a.id}')">Use reset</button>` : ''}
-          <button class="danger" onclick="del('${a.id}')">Remove</button>
-        </td>`;
-      tbody.appendChild(tr);
-    }
-    const accountChoices = document.getElementById('usageAccounts');
-    accountChoices.innerHTML = '';
-    for (const a of data.accounts) accountChoices.appendChild(new Option(a.label + ' (' + a.backend + ')', a.id));
-    const rbody = document.querySelector('#requests tbody');
-    rbody.innerHTML = '';
-    for (const r of data.requests.slice(0, 50)) {
-      const tr = document.createElement('tr');
-      const t = new Date(r.ts).toLocaleTimeString();
-      tr.innerHTML = `<td>${t}</td><td class="muted">${esc(r.request_id.slice(0,8))}</td><td>${esc(r.model)}</td>
-        <td>${r.backend ?? '—'}</td><td>${r.label ? esc(r.label) : (r.account ? esc(r.account.slice(0,8)) : '—')}</td>
-        <td>${esc(r.sticky)}</td><td>${fmtStatus(r.status, r.stream_outcome, r.error_code)}</td><td>${r.duration_ms}</td>`;
-      rbody.appendChild(tr);
-    }
-    document.getElementById('snippet').textContent = JSON.stringify(snippet(data.catalog), null, 2);
-    if (!usageLoaded) { await loadUsage(); await loadStats(); }
-  } catch (e) { /* token dialog already handling 401 */ }
-}
-
-function usageParams() {
-  const params = new URLSearchParams();
-  const from = document.getElementById('usageFrom').value;
-  const to = document.getElementById('usageTo').value;
-  if (from) params.set('from_ms', Date.parse(from + 'Z'));
-  if (to) params.set('to_ms', Date.parse(to + 'Z'));
-  const model = document.getElementById('usageModel').value.trim();
-  const account = document.getElementById('usageAccount').value;
-  const key = document.getElementById('usageKey').value;
-  if (model) params.set('model', model);
-  if (account) params.set('account_id', account);
-  if (key) params.set('cache_key', key);
-  if (document.getElementById('usageMissingKey').checked) params.set('missing_key', 'true');
-  const groups = [];
-  if (document.getElementById('groupModel').checked) groups.push('model');
-  if (document.getElementById('groupAccount').checked) groups.push('account_id');
-  if (document.getElementById('groupKey').checked) groups.push('cache_key');
-  params.set('group_by', groups.join(','));
-  return params;
-}
-
-async function loadUsage() {
-  usageOffset = 0;
-  usageGroupOffset = 0;
-  document.querySelector('#usageGroups tbody').innerHTML = '';
-  await loadMoreUsageGroups();
-  await loadMoreUsage();
-  usageLoaded = true;
-}
-
-async function loadMoreUsageGroups() {
-  const params = usageParams();
-  params.set('limit', '100');
-  params.set('offset', String(usageGroupOffset));
-  const res = await api('/admin/api/usage?' + params);
-  if (!res.ok) { document.getElementById('usageTotals').textContent = 'Usage query failed: ' + await res.text(); return; }
-  const data = await res.json();
-  const total = data.totals;
-  document.getElementById('usageTotals').textContent = `${total.requests} attempts · ${total.unknown_requests} unknown · ${total.input_tokens} input tokens · ${total.output_tokens} output tokens`;
-  const body = document.querySelector('#usageGroups tbody');
-  for (const row of data.groups) {
-    const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${esc(row.model ?? 'all')}</td><td>${esc(row.account_label ?? row.account_id ?? 'all')}</td><td>${esc(row.cache_key ?? '—')}</td><td>${row.requests}</td><td>${row.unknown_requests}</td><td>${row.input_tokens}</td><td>${row.output_tokens}</td>`;
-    body.appendChild(tr);
+  if (credential !== token()) throw Error('Token changed');
+  if (res.status === 401) {
+    localStorage.removeItem(tokenKey);
+    message('connection','Sign in required','warn');
+    promptToken('Token rejected. Enter a valid admin token.');
+    throw Error('Sign in required');
   }
-  usageGroupOffset += data.groups.length;
-  document.getElementById('usageMoreGroups').hidden = data.groups.length < 100 || !params.get('group_by');
-}
-
-async function loadMoreUsage() {
-  const params = usageParams();
-  params.set('limit', '50');
-  params.set('offset', String(usageOffset));
-  const res = await api('/admin/api/usage/requests?' + params);
-  if (!res.ok) return;
-  const data = await res.json();
-  const body = document.querySelector('#usageDetails tbody');
-  if (usageOffset === 0) body.innerHTML = '';
-  for (const row of data.requests) {
-    const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${new Date(row.ts).toLocaleString()}</td><td>${esc(row.request_id.slice(0,8))}</td><td>${esc(row.model)}</td><td>${esc(row.account_label)}</td><td>${esc(row.cache_key ?? '—')}</td><td>${fmtStatus(row.status, row.stream_outcome, row.error_code)}</td><td>${row.input_tokens ?? '?'}</td><td>${row.output_tokens ?? '?'}</td>`;
-    body.appendChild(tr);
-  }
-  usageOffset += data.requests.length;
-  document.getElementById('usageMore').hidden = data.requests.length < 50;
-}
-
-function fmtStatus(status, outcome, code) {
-  let text = String(status);
-  if (outcome && outcome !== 'completed') text += ' · ' + outcome;
-  if (code) text += ': ' + code;
-  const bad = status >= 400 || (outcome && !['completed', 'client_closed'].includes(outcome));
-  return `<span class="${bad ? 'bad' : ''}">${esc(text)}</span>`;
-}
-
-const EVENT_KINDS = ['overloaded', 'policy_blocked', 'quota_exhausted', 'retries_exhausted', 'upstream_failed', 'quota_cooling', 'pool_saturated'];
-function human(n) {
-  const a = Math.abs(n);
-  if (a >= 1e9) return (n / 1e9).toFixed(2) + 'B';
-  if (a >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-  if (a >= 1e3) return (n / 1e3).toFixed(1) + 'k';
-  return String(n);
-}
-function statsCells(name, t) {
-  const o = t.outcomes || {}, e = t.events || {};
-  const failed = (o.failed || 0) + (o.incomplete || 0) + (o.truncated || 0);
-  return `<td>${esc(name)}</td><td>${t.requests}</td><td>${t.sessions}</td><td>${human(t.input_tokens)}</td><td>${human(t.output_tokens)}</td>`
-    + `<td>${t.peak_concurrency}</td><td>${(t.mean_concurrency_milli / 1000).toFixed(1)}</td><td>${failed}</td>`
-    + `<td>${e.overloaded || 0}</td><td>${e.policy_blocked || 0}</td><td>${e.quota_exhausted || 0}</td><td>${e.quota_cooling || 0}</td><td>${e.pool_saturated || 0}</td>`;
-}
-function bucketLabel(ms, bucket) {
-  const iso = new Date(ms).toISOString();
-  return bucket === 'day' ? iso.slice(0, 10) : iso.slice(0, 16).replace('T', ' ');
-}
-
-async function loadStats() {
-  const [since, bucket] = document.getElementById('statsRange').value.split('|');
-  const by = document.getElementById('statsBy').value;
-  const res = await api('/admin/api/stats?' + new URLSearchParams({ since, bucket, by }));
-  const totalsEl = document.getElementById('statsTotals');
-  if (!res.ok) { totalsEl.textContent = 'Stats query failed: ' + await res.text(); return; }
-  const data = await res.json();
-  const t = data.totals;
-  const events = Object.entries(t.events || {}).map(([k, v]) => `${k} ${v}`).join(' · ') || 'no upstream events';
-  totalsEl.textContent = `${t.requests} requests · ${t.sessions} sessions · ${human(t.input_tokens)} in / ${human(t.output_tokens)} out tokens · peak ${t.peak_concurrency} concurrent (mean ${(t.mean_concurrency_milli / 1000).toFixed(1)}) · ${data.live_inflight} in flight now · ${events}`;
-  const strip = document.getElementById('statsStrip');
-  strip.innerHTML = '';
-  const max = Math.max(1, ...data.buckets.map(b => EVENT_KINDS.reduce((n, k) => n + ((b.events || {})[k] || 0), 0)));
-  for (const b of data.buckets) {
-    const col = document.createElement('div');
-    const parts = EVENT_KINDS.filter(k => (b.events || {})[k]);
-    col.title = bucketLabel(b.start_ms, data.bucket) + (parts.length ? ': ' + parts.map(k => `${k} ${b.events[k]}`).join(', ') : ': none');
-    for (const k of parts) {
-      const seg = document.createElement('span');
-      seg.className = 'k-' + k;
-      seg.style.height = (100 * b.events[k] / max) + '%';
-      col.appendChild(seg);
-    }
-    strip.appendChild(col);
-  }
-  document.getElementById('statsLegend').innerHTML = EVENT_KINDS.map(k => `<span><i class="k-${k}"></i>${k}</span>`).join('') + `<span>max ${max} per ${data.bucket}</span>`;
-  const body = document.querySelector('#statsTable tbody');
-  body.innerHTML = '';
-  const rows = data.series.length
-    ? data.series.map(s => [s.label, s.totals])
-    : data.buckets.slice().reverse().map(b => [bucketLabel(b.start_ms, data.bucket), b]);
-  for (const [name, totals] of rows.concat([['total', t]])) {
-    const tr = document.createElement('tr');
-    tr.innerHTML = statsCells(name, totals);
-    body.appendChild(tr);
-  }
-}
-
-function formatUsage(usage) {
-  if (!usage) return '—';
-  const limit = usage.rate_limit;
-  if (!limit) return 'unavailable';
-  const windows = [limit.primary_window, limit.secondary_window].filter(Boolean);
-  const value = windows.map(w => {
-    const hours = w.limit_window_seconds ? Math.round(w.limit_window_seconds / 3600) : '?';
-    const reset = w.reset_at ? new Date(w.reset_at * 1000).toLocaleString() : 'unknown';
-    return `${hours}h: ${Math.max(0, 100 - w.used_percent).toFixed(0)}% left (renews ${reset})`;
-  }).join('<br>');
-  return `${value || 'no windows'}<br><span class="muted">checked ${new Date(usage.fetched_at_ms).toLocaleTimeString()}</span>`;
-}
-
-function formatCredits(usage) {
-  if (!usage) return '—';
-  const expiries = (usage.credit_expirations || []).filter(Boolean).map(ms => new Date(ms).toLocaleDateString());
-  return `${usage.available_resets} available${expiries.length ? '<br><span class="muted">expires ' + expiries.join(', ') + '</span>' : ''}`;
-}
-
-function snippet(catalog) {
-  const models = {};
-  for (const backend of Object.keys(catalog || {})) {
-    // The Anthropic surface is not OpenAI-shaped, so its models do not belong in an
-    // OpenAI-compatible provider block.
-    if (backend === 'claude') continue;
-    for (const m of catalog[backend]) models[m.id] = { name: m.name };
-  }
-  return {
-    provider: { underclass: {
-      npm: '@ai-sdk/openai-compatible',
-      name: 'Underclass (pooled Codex + Copilot)',
-      options: { baseURL: location.origin + '/v1', apiKey: '<proxy-key>', setCacheKey: true },
-      models
-    }},
-    model: 'underclass/gpt-6.3-astra'
-  };
-}
-
-function esc(s) { const d = document.createElement('div'); d.textContent = String(s); return d.innerHTML; }
-
-let catalogCache = [];
-async function loadCatalog() {
-  const backend = document.getElementById('catalogBackend').value;
-  const res = await api('/admin/api/catalog/' + backend);
-  const data = await res.json();
-  document.getElementById('catalogEditor').value = JSON.stringify(data.models, null, 2);
-}
-async function saveCatalog() {
-  const backend = document.getElementById('catalogBackend').value;
-  let models;
-  try { models = JSON.parse(document.getElementById('catalogEditor').value); }
-  catch (e) { document.getElementById('catalogMsg').textContent = 'invalid JSON: ' + e.message; return; }
-  const res = await api('/admin/api/catalog/' + backend, { method: 'PUT', body: JSON.stringify({ models }) });
-  if (res.ok) { document.getElementById('catalogMsg').textContent = 'saved'; loadState(); }
-}
-
-document.getElementById('flowBackend').addEventListener('change', () => {
-  document.getElementById('enterpriseWrap').style.display =
-    document.getElementById('flowBackend').value === 'copilot' ? 'block' : 'none';
-});
-
-async function startFlow() {
-  document.getElementById('flowIdle').style.display = 'block';
-  document.getElementById('flowPending').style.display = 'none';
-  document.getElementById('flowAwaitingCode').style.display = 'none';
-  document.getElementById('flowDone').style.display = 'none';
-  document.getElementById('flowFailed').style.display = 'none';
-  document.getElementById('flowDialog').showModal();
-}
-
-async function beginFlow() {
-  const backend = document.getElementById('flowBackend').value;
-  const body = { backend };
-  if (backend === 'copilot') {
-    const ent = document.getElementById('flowEnterprise').value.trim();
-    if (ent) body.enterprise_url = ent;
-  }
-  const res = await api('/admin/api/flows', { method: 'POST', body: JSON.stringify(body) });
-  if (!res.ok) { alert(await res.text()); return; }
-  const data = await res.json();
-  pollFlow(data.flow_id);
-}
-
-async function submitFlowCode() {
-  const code = document.getElementById('flowCodeInput').value.trim();
-  if (!code) return;
-  const res = await api('/admin/api/flows/' + currentFlowId + '/code', { method: 'POST', body: JSON.stringify({ code }) });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    document.getElementById('flowError').textContent = body.message || 'could not finish the flow';
-    document.getElementById('flowFailed').style.display = 'block';
-    document.getElementById('flowAwaitingCode').style.display = 'none';
-    return;
+    const error = res.headers.get('content-type')?.includes('application/json') ? await res.json() : {message:await res.text()};
+    throw Object.assign(Error(error.message || error.error || `HTTP ${res.status}`), {code:error.error});
   }
-  document.getElementById('flowAwaitingCode').style.display = 'none';
-  document.getElementById('flowDone').style.display = 'block';
-  clearInterval(flowTimer);
-  loadState();
+  return res.status === 204 ? null : res.json();
+}
+for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
+$('tokenButton').onclick = () => promptToken();
+$('tokenDialog').onclose = () => { $('uiToken').value = ''; };
+$('signOut').onclick = () => { localStorage.removeItem(tokenKey); location.reload(); };
+window.onstorage = e => { if (e.key === tokenKey || e.key === null) location.reload(); };
+$('tokenForm').onsubmit = e => {
+  e.preventDefault();
+  const value = $('uiToken').value.trim();
+  if (!value) return;
+  localStorage.setItem(tokenKey, value);
+  $('tokenDialog').close();
+  refresh();
+};
+const tabs = [...document.querySelectorAll('[role=tab]')];
+let panel, paused = false, snapshot, received, loading;
+function selectTab() {
+  const active = tabs.find(t => t.getAttribute('aria-controls') === location.hash.slice(1)) || tabs[0];
+  for (const tab of tabs) {
+    const selected = tab === active;
+    tab.setAttribute('aria-selected', selected);
+    tab.tabIndex = selected ? 0 : -1;
+    $(tab.getAttribute('aria-controls')).hidden = !selected;
+  }
+  panel = active.getAttribute('aria-controls');
+  if (token()) loadPanel();
+}
+tabs.forEach((tab,i) => {
+  tab.onclick = () => { history.replaceState(null,'','#' + tab.getAttribute('aria-controls')); selectTab(); };
+  tab.onkeydown = event => {
+    const next = {ArrowRight:(i+1)%tabs.length, ArrowLeft:(i+tabs.length-1)%tabs.length, Home:0, End:tabs.length-1}[event.key];
+    if (next == null) return;
+    event.preventDefault();
+    tabs[next].focus(); tabs[next].click();
+  };
+});
+window.onhashchange = selectTab;
+function loadPanel() {
+  if (panel === 'statistics') loadStats();
+  if (panel === 'accounting') queryUsage();
+  if (panel === 'catalog' && !dirty) loadCatalog();
+}
+function refresh() { loadState(); loadPanel(); }
+$('refresh').onclick = refresh;
+$('pause').onclick = () => {
+  paused = !paused;
+  $('pause').textContent = paused ? 'Resume' : 'Pause';
+  if (paused) message('connection', 'Paused' + (received ? ' · ' + time(received) : ''), 'warn');
+  else loadState();
+};
+async function loadState() {
+  loading?.abort();
+  const request = new AbortController();
+  loading = request;
+  $('refresh').disabled = true;
+  try {
+    snapshot = await api('state','GET',undefined,request.signal);
+    received = Date.now();
+    renderPool(); renderRequests();
+    $('usageAccounts').replaceChildren(...snapshot.accounts.map(a => new Option(`${a.label} (${a.backend})`, a.id)));
+    renderSnippet(snapshot.catalog);
+    message('connection', `${paused ? 'Paused' : 'Live'} · ${time(received)}`, paused ? 'warn' : 'good');
+    message('notice','');
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    message('connection', 'Disconnected');
+    message('notice', e.message);
+  } finally { if (loading === request) $('refresh').disabled = false; }
 }
 
-function pollFlow(flowId) {
-  currentFlowId = flowId;
-  document.getElementById('flowIdle').style.display = 'none';
-  document.getElementById('flowPending').style.display = 'none';
-  document.getElementById('flowAwaitingCode').style.display = 'none';
-  flowTimer = setInterval(async () => {
-    const res = await api('/admin/api/flows/' + flowId);
-    const data = await res.json();
-    const state = data.flow.state;
-    if (state.state === 'pending') {
-      document.getElementById('flowPending').style.display = 'block';
-      document.getElementById('flowUserCode').textContent = state.user_code;
-      const link = document.getElementById('flowVerifyUrl');
-      link.href = state.verify_url; link.textContent = state.verify_url;
-    } else if (state.state === 'awaiting_code') {
-      clearInterval(flowTimer);
-      document.getElementById('flowAwaitingCode').style.display = 'block';
-      const link = document.getElementById('flowAuthorizeUrl');
-      link.href = state.authorize_url; link.textContent = state.authorize_url;
-    } else if (state.state === 'authorized') {
-      clearInterval(flowTimer);
-      document.getElementById('flowPending').style.display = 'none';
-      document.getElementById('flowAwaitingCode').style.display = 'none';
-      document.getElementById('flowDone').style.display = 'block';
-      loadState();
-    } else if (state.state === 'failed') {
-      clearInterval(flowTimer);
-      document.getElementById('flowPending').style.display = 'none';
-      document.getElementById('flowAwaitingCode').style.display = 'none';
-      document.getElementById('flowFailed').style.display = 'block';
-      document.getElementById('flowError').textContent = state.message;
+// Pool overview
+for (const [id,name] of Object.entries(backends)) {
+  for (const select of ['backend','catalogBackend']) $(select).add(new Option(name,id));
+  const pill = button(name, () => {
+    $('backend').value = $('backend').value === id ? '' : id;
+    renderAccounts();
+  }, 'pill ' + id);
+  pill.append(el('b','—'));
+  pill.dataset.backend = id;
+  $('pills').append(pill);
+}
+for (const [id,name] of Object.entries(statuses)) $('status').add(new Option(name,id));
+function backendBadge(id) {
+  return Object.hasOwn(backends,id) ? el('span',backends[id],'pill ' + id) : el('span',id || '—','muted');
+}
+function renderPool() {
+  const {accounts} = snapshot;
+  const sum = field => accounts.reduce((n,a) => n + a[field],0);
+  $('accountCount').textContent = accounts.length;
+  metrics('poolTotals', [ ['Accounts',accounts.length],
+    ...Object.entries(statuses).map(([id,label]) => [label,accounts.filter(a => a.status === id).length,colors[id]]),
+    ['In flight',sum('inflight')], ['Sticky sessions',sum('sticky_sessions')] ]);
+  for (const pill of $('pills').children) {
+    const group = accounts.filter(a => a.backend === pill.dataset.backend);
+    pill.lastChild.textContent = group.filter(a => a.status === 'healthy').length + '/' + group.length;
+  }
+  renderAccounts();
+}
+function countdowns() {
+  for (const node of document.querySelectorAll('[data-cooling]')) {
+    const seconds = Math.max(0,Math.ceil((Number(node.dataset.cooling) - Date.now()) / 1000));
+    const m = Math.floor(seconds / 60);
+    node.textContent = m >= 60 ? `${Math.floor(m/60)}h ${m%60}m` : `${m}m ${seconds%60}s`;
+  }
+}
+const resets = a => a.backend === 'codex' ? a.usage?.available_resets : a.backend === 'claude' ? a.observation?.reset_credits : null;
+function quota(a) {
+  const box = el('div'), o = a.observation, usage = a.usage;
+  function meter(label, used, reset) {
+    const line = el('div',null,'meter');
+    const bar = el('progress');
+    bar.max = 100; bar.value = used;
+    bar.setAttribute('aria-label', label + ' used');
+    if (used >= 85) bar.className = 'high';
+    line.append(label,bar,el('span', Math.round(used) + '%','num'));
+    if (reset) line.title = 'Renews ' + new Date(reset).toLocaleString();
+    box.append(line);
+  }
+  for (const [name,w] of [['5h',o?.five_hour],['7d',o?.seven_day],['7d Fable',o?.seven_day_fable]]) {
+    if (typeof w?.utilization === 'number') meter(name,w.utilization * 100,w.resets_at_ms);
+  }
+  const limit = usage?.rate_limit;
+  for (const w of [limit?.primary_window,limit?.secondary_window]) {
+    if (!w) continue;
+    const hours = Math.round(w.limit_window_seconds / 3600);
+    meter(!hours ? 'Usage' : hours === 168 ? '7d' : hours + 'h',w.used_percent,w.reset_at * 1000);
+  }
+  if (!box.children.length) box.append(el('span',o?.status || (usage ? 'Unavailable' : '—'),'muted'));
+  if (resets(a) != null) {
+    const credits = el('small',`${resets(a)} banked reset${resets(a) === 1 ? '' : 's'}`);
+    const dates = usage?.credit_expirations?.filter(Boolean).map(ms => new Date(ms).toLocaleDateString());
+    if (dates?.length) credits.title = 'Expires ' + dates.join(', ');
+    box.append(credits);
+  }
+  const checked = usage?.fetched_at_ms || o?.observed_at_ms;
+  if (checked) box.title = 'Checked ' + time(checked);
+  return box;
+}
+function renderAccounts() {
+  const backend = $('backend').value, status = $('status').value, q = $('search').value.trim().toLowerCase();
+  for (const pill of $('pills').children) pill.setAttribute('aria-pressed', backend === pill.dataset.backend);
+  if (!snapshot) return;
+  const filtered = snapshot.accounts.filter(a => (!backend || backend === a.backend) && (!status || status === a.status)
+    && [a.label,a.id,a.account_id].some(v => v?.toLowerCase().includes(q)));
+  $('filteredCount').textContent = filtered.length;
+  const focused = document.activeElement;
+  const previous = $('accounts').contains(focused) ? focused.closest('tr')?.dataset.account : null;
+  const rows = filtered.map(a => {
+    const name = el('div',a.label || a.id.slice(0,8));
+    name.title = a.id;
+    name.append(el('small',[a.plan || a.observation?.plan, a.id.slice(0,8)].filter(Boolean).join(' · ')));
+    const badge = el('span',statuses[a.status] || a.status,'pill status ' + colors[a.status]);
+    if (a.status === 'cooling') {
+      const timer = el('span');
+      timer.dataset.cooling = received + a.cooling_remaining_ms;
+      badge.append(' · ', timer);
     }
-  }, 2000);
+    const tr = row(name,backendBadge(a.backend),badge,a.inflight,a.sticky_sessions,quota(a),actions(a));
+    tr.dataset.account = a.id;
+    return tr;
+  });
+  table('accounts',rows,snapshot.accounts.length ? 'No matches. Clear the search or change filters.' : 'No accounts yet. Choose Add account to connect a subscription.');
+  if (previous) {
+    const buttons = rows.find(tr => tr.dataset.account === previous)?.querySelectorAll('button') || [];
+    Array.from(buttons).find(b => b.textContent === focused.textContent)?.focus({preventScroll:true});
+  }
+  countdowns();
+}
+for (const id of ['backend','status','search']) $(id).oninput = renderAccounts;
+function accountPath(a) { return 'accounts/' + encodeURIComponent(a.id); }
+function actions(a) {
+  const box = el('div',null,'num');
+  function add(label, action, cls) {
+    box.append(' ',button(label, async event => {
+      const b = event.currentTarget;
+      b.disabled = true;
+      try { await action(); }
+      catch (e) { message('notice',e.message); }
+      finally { b.disabled = false; }
+    }, cls));
+  }
+  async function change(action) {
+    const result = action ? await api(accountPath(a) + '/' + action,'POST') : await api(accountPath(a),'DELETE');
+    if (result) alert(`${result.label}: token refreshed · ${result.status}`);
+    loadState();
+  }
+  if (a.status !== 'disabled') add('Disable',() => change('disable'));
+  if (['disabled','auth_error'].includes(a.status)) add('Enable',() => change('enable'));
+  add('Re-login',() => openFlow(a), a.status === 'auth_error' ? 'primary' : '');
+  if (a.backend !== 'copilot') add('Refresh token',() => change('refresh'));
+  if (resets(a) > 0) add('Use reset',() => useReset(a));
+  add('Remove',() => { if (confirm(`Remove ${a.label} (${a.backend}) from the pool?`)) return change(''); },'danger');
+  return box;
+}
+async function useReset(a) {
+  if (!confirm(`Redeem one banked reset for ${a.label}?`)) return;
+  const path = accountPath(a) + '/reset';
+  let result;
+  try { result = await api(path,'POST'); }
+  catch (e) {
+    if (!['not_rate_limited','already_redeemed'].includes(e.code)) throw e;
+    if (!confirm(e.message + '\n\nRedeem anyway?')) return;
+    result = await api(path + '?force=true','POST');
+  }
+  alert(`${result.outcome} · ${result.status} · ${result.available_resets} resets left`);
+  loadState();
+}
+function requestId(r) {
+  const id = el('span',r.request_id.slice(0,8),'mono muted');
+  id.title = r.request_id;
+  return id;
+}
+function httpStatus(r) {
+  const outcome = r.stream_outcome;
+  const failed = outcome && !['completed','client_closed'].includes(outcome);
+  const cls = failed || r.status >= 500 ? 'bad' : r.status >= 400 ? 'warn' : r.status >= 200 && r.status < 300 ? 'good' : 'muted';
+  return el('span',[String(r.status),outcome !== 'completed' && outcome,r.error_code].filter(Boolean).join(' · '),'num mono ' + cls);
+}
+function latency(ms) {
+  const cls = ms == null ? 'muted' : ms >= 5000 ? 'bad' : ms >= 1000 ? 'warn' : 'good';
+  return el('span',ms == null ? '—' : number(ms) + ' ms','num ' + cls);
+}
+function renderRequests() {
+  if (!snapshot) return;
+  const q = $('requestFilter').value.trim().toLowerCase();
+  const rows = snapshot.requests.filter(r => [r.model,r.backend,r.status,r.stream_outcome,r.error_code,Math.floor(r.status/100)+'xx']
+    .some(value => String(value ?? '').toLowerCase().includes(q))).slice(0,50);
+  $('recentCount').textContent = rows.length;
+  table('requests',rows.map(r => row(time(r.ts),requestId(r),r.model,backendBadge(r.backend),r.label || r.account?.slice(0,8),r.sticky,httpStatus(r),latency(r.duration_ms))),
+    q ? 'No matching requests.' : 'Requests will appear here when a client uses the pool.');
+}
+$('requestFilter').oninput = renderRequests;
+
+// Statistics
+const events = [
+  ['overloaded','Overload','#ff8896'], ['policy_blocked','Policy blocked','#bc9dff'],
+  ['quota_exhausted','Quota exhausted','#f6cc68'], ['retries_exhausted','Retries exhausted','#fd975f'],
+  ['upstream_failed','Upstream failed','#9baac0'], ['quota_cooling','Quota cooling','#57dbbe'],
+  ['pool_saturated','Pool saturated','#6eb3ff']
+];
+function chart(data, label) {
+  const {buckets, totals} = data;
+  const strip = $('strip'), tip = $('tip');
+  const counts = buckets.map(b => events.reduce((sum,[key]) => sum + (b.events[key] || 0),0));
+  const max = Math.max(0,...counts);
+  $('scale').textContent = max ? `Peak ${number(max)} / ${data.bucket} · UTC` : 'No upstream events · UTC';
+  $('first').textContent = label(data.from_ms);
+  $('last').textContent = label(data.to_ms);
+  $('legend').replaceChildren(...events.map(([key,name,color]) => {
+    const item = el('span'), swatch = el('i');
+    swatch.style.background = color;
+    item.append(swatch,`${name}  ${number(totals.events[key] || 0)}`);
+    return item;
+  }));
+  let index = buckets.length - 1;
+  tip.hidden = true;
+  function show(i) {
+    const bucket = buckets[i];
+    if (!bucket) return;
+    index = i;
+    const lines = [`${label(bucket.start_ms)} UTC · ${counts[i]} events`,`${number(bucket.requests)} requests · ${number(bucket.sessions)} sessions`];
+    for (const [key,name] of events) if (bucket.events[key]) lines.push(`${name}: ${number(bucket.events[key])}`);
+    tip.textContent = lines.join('\n');
+    tip.hidden = false;
+    tip.style.left = Math.max(0,Math.min(strip.clientWidth - tip.offsetWidth,strip.children[i].offsetLeft - tip.offsetWidth/2)) + 'px';
+    strip.setAttribute('aria-label',lines.join(', '));
+  }
+  strip.replaceChildren(...buckets.map((b,i) => {
+    const col = el('div',null,'bucket');
+    for (const [key,,color] of events) {
+      if (!b.events[key]) continue;
+      const bar = el('i');
+      bar.style.height = 100 * b.events[key] / max + '%';
+      bar.style.background = color;
+      col.append(bar);
+    }
+    col.onpointerenter = () => show(i);
+    return col;
+  }));
+  strip.onfocus = () => show(index);
+  strip.onpointerleave = strip.onblur = () => { tip.hidden = true; };
+  strip.onkeydown = e => {
+    if (e.key === 'ArrowLeft') show(index-1);
+    if (e.key === 'ArrowRight') show(index+1);
+    if (e.key === 'Escape') tip.hidden = true;
+  };
+}
+let statsQuery;
+async function loadStats() {
+  const [since,bucket] = $('statsRange').value.split('|'), by = $('statsBy').value;
+  statsQuery?.abort();
+  statsQuery = new AbortController();
+  message('statsError','Loading…','muted');
+  try {
+    const data = await api('stats?' + new URLSearchParams({since,bucket,by}),'GET',undefined,statsQuery.signal);
+    const t = data.totals;
+    const mean = v => (v.mean_concurrency_milli/1000).toFixed(1);
+    $('statsCount').textContent = number(t.requests);
+    metrics('statsTotals', [['Requests',t.requests],['Sessions',t.sessions],['Tokens in',t.input_tokens],['Tokens out',t.output_tokens],
+      ['Peak concurrent',t.peak_concurrency],['Mean concurrent',mean(t)],['In flight now',data.live_inflight]]);
+    const label = ms => utc(ms).slice(0,bucket === 'day' ? 10 : 16);
+    chart(data,label);
+    $('dimension').textContent = {total:'Time · UTC',model:'Model',account:'Account'}[by];
+    function statsRow(name,v) {
+      const o = v.outcomes;
+      const failed = (o.failed || 0) + (o.incomplete || 0) + (o.truncated || 0);
+      return row(name,v.requests,v.sessions,v.input_tokens,v.output_tokens,v.peak_concurrency,mean(v),failed,...events.map(([k]) => v.events[k] || 0));
+    }
+    const rows = by === 'total' ? data.buckets.slice().reverse().map(b => statsRow(label(b.start_ms),b)) : data.series.map(s => statsRow(s.label,s.totals));
+    table('statsTable',[statsRow(el('strong','Total'),t),...rows]);
+    message('statsError','');
+  } catch (e) { if (e.name !== 'AbortError') message('statsError',e.message); }
+}
+$('statsForm').onsubmit = e => { e.preventDefault(); loadStats(); };
+
+// Token accounting. Keep the submitted filters fixed across both independent pagers.
+let usageQuery;
+$('usageMissingKey').onchange = e => { $('usageKey').disabled = e.target.checked; };
+$('usageForm').onsubmit = e => { e.preventDefault(); queryUsage(); };
+function queryUsage() {
+  const params = new URLSearchParams();
+  for (const [id,key] of [['usageFrom','from_ms'],['usageTo','to_ms']]) {
+    if ($(id).value) params.set(key,Date.parse($(id).value + 'Z'));
+  }
+  if ($('usageModel').value.trim()) params.set('model',$('usageModel').value.trim());
+  if ($('usageAccount').value) params.set('account_id',$('usageAccount').value);
+  if ($('usageMissingKey').checked) params.set('missing_key','true');
+  else if ($('usageKey').value) params.set('cache_key',$('usageKey').value);
+  params.set('group_by',new FormData($('usageForm')).getAll('group').join(','));
+  usageQuery?.controller.abort();
+  usageQuery = {params,controller:new AbortController()};
+  $('usageTotals').replaceChildren();
+  $('usageCount').textContent = '';
+  message('usageError','');
+  usagePage(true,0); usagePage(false,0);
+}
+async function usagePage(groups,offset) {
+  const {params,controller} = usageQuery;
+  const id = groups ? 'usageGroups' : 'usageDetails';
+  const more = $(groups ? 'usageMoreGroups' : 'usageMore');
+  const path = groups ? 'usage' : 'usage/requests';
+  const limit = groups ? 100 : 50;
+  const query = new URLSearchParams(params);
+  query.set('offset',offset); query.set('limit',limit);
+  if (!offset) { more.hidden = true; table(id,[],'Loading…'); }
+  if (offset) message('usageError','');
+  more.disabled = true;
+  try {
+    const data = await api(path + '?' + query,'GET',undefined,controller.signal);
+    if (groups && !offset) {
+      const t = data.totals;
+      $('usageCount').textContent = number(t.requests);
+      metrics('usageTotals',[['Attempts',t.requests],['Measured',t.measured_requests],['Unknown',t.unknown_requests,'warn'],['Input tokens',t.input_tokens],['Output tokens',t.output_tokens]]);
+    }
+    const rows = groups ? data.groups.map(r => row(r.model ?? 'All',r.account_label ?? r.account_id ?? 'All',r.cache_key,r.requests,r.unknown_requests,r.input_tokens,r.output_tokens))
+      : data.requests.map(r => row(utc(r.ts),requestId(r),r.model,r.account_label,r.cache_key,httpStatus(r),latency(r.duration_ms),
+          el('span',number(r.input_tokens),'num'),el('span',number(r.output_tokens),'num')));
+    table(id,rows,'No usage matches this query.',offset > 0);
+    more.hidden = rows.length < limit || (groups && !params.get('group_by'));
+    more.onclick = () => usagePage(groups,offset + rows.length);
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    message('usageError',e.message);
+    if (!offset) table(id,[],'Query failed. Check filters and try again.');
+  } finally { if (!controller.signal.aborted) more.disabled = false; }
 }
 
-function closeFlow() { clearInterval(flowTimer); document.getElementById('flowDialog').close(); loadState(); }
+// Catalog and client configuration
+function renderSnippet(catalog) {
+  const models = Object.create(null);
+  let count = 0;
+  for (const [backend,entries] of Object.entries(catalog)) {
+    count += entries.length;
+    if (backend === 'claude') continue; // Anthropic surface, not OpenAI-compatible.
+    for (const m of entries) models[m.id] = {name:m.name || m.id};
+  }
+  $('modelCount').textContent = count;
+  const provider = {npm:'@ai-sdk/openai-compatible',name:'Underclass',models,
+    options:{baseURL:location.origin + '/v1',apiKey:'<proxy-key>',setCacheKey:true}};
+  const model = Object.keys(models)[0];
+  const text = JSON.stringify({provider:{underclass:provider},model:model ? 'underclass/' + model : undefined},null,2);
+  if ($('snippet').textContent !== text) $('snippet').textContent = text;
+}
+let dirty = false, catalogBackend = 'codex';
+const editor = $('catalogEditor');
+editor.oninput = () => { dirty = true; message('catalogMsg','Unsaved changes','warn'); };
+$('catalogBackend').onchange = e => {
+  if (dirty && !confirm('Discard unsaved catalog changes?')) { e.target.value = catalogBackend; return; }
+  catalogBackend = e.target.value;
+  dirty = false;
+  loadCatalog();
+};
+function validateCatalog() {
+  const models = JSON.parse(editor.value);
+  if (!Array.isArray(models)) throw Error('Expected a JSON array.');
+  for (const [i,m] of models.entries()) {
+    if (typeof m?.id !== 'string' || !m.id.trim()) throw Error(`Model ${i+1}: provide a nonempty string id.`);
+    if ('name' in m && typeof m.name !== 'string') throw Error(`Model ${i+1}: name must be a string.`);
+    for (const k of ['context','input','output']) {
+      if (k in m && !Number.isSafeInteger(m[k])) throw Error(`Model ${i+1}: ${k} must be an integer.`);
+    }
+  }
+  return models;
+}
+$('format').onclick = () => {
+  try {
+    const models = validateCatalog();
+    editor.value = JSON.stringify(models,null,2);
+    message('catalogMsg',`Valid · ${models.length} models`,'good');
+  } catch (e) { message('catalogMsg',e.message); }
+};
+async function loadCatalog(action = 'load') {
+  if ($('catalogBackend').disabled) return;
+  const controls = ['catalogBackend','syncCatalog','format','save'];
+  for (const id of controls) $(id).disabled = true;
+  editor.disabled = true;
+  const path = 'catalog/' + catalogBackend;
+  if (action === 'load') editor.value = '';
+  try {
+    let result, feedback = '';
+    if (action === 'save') {
+      result = await api(path,'PUT',{models:validateCatalog()});
+      feedback = 'Catalog saved';
+    } else if (action === 'sync') {
+      const sync = await api('catalog/refresh-copilot','POST');
+      feedback = `Refreshed ${sync.refreshed_accounts} accounts. ${sync.errors.join(' · ')}`;
+    }
+    if (action !== 'load') loadState();
+    if (!dirty || action === 'save') {
+      result ??= await api(path);
+      editor.value = JSON.stringify(result.models,null,2);
+      dirty = false;
+    }
+    message('catalogMsg',feedback,'good');
+  } catch (e) { message('catalogMsg',e.message); }
+  finally {
+    for (const id of controls) $(id).disabled = false;
+    editor.disabled = !editor.value && !dirty;
+    $('save').disabled = $('format').disabled = editor.disabled;
+  }
+}
+$('save').onclick = () => loadCatalog('save');
+$('syncCatalog').onclick = () => {
+  if (dirty && catalogBackend === 'copilot') return message('catalogMsg','Save or discard your Copilot changes first.');
+  loadCatalog('sync');
+};
 
-async function acct(id, action) {
-  await api('/admin/api/accounts/' + id + '/' + action, { method: 'POST' });
+// Account authorization. Closing the dialog also cancels in-progress requests and polling.
+let flow, flowTimer;
+const dialog = $('flowDialog');
+function guidance() {
+  const id = $('flowBackend').value;
+  $('enterpriseWrap').hidden = id !== 'copilot';
+  const instructions = id === 'claude' ? 'After signing in, paste the entire code#state shown on the callback page or the full callback URL.'
+    : 'After Google sign-in, copy the full localhost callback URL from the address bar, even if the page cannot load. Include both code and state.';
+  $('codeHelp').textContent = instructions;
+  $('guidance').textContent = ['claude','gemini','antigravity'].includes(id) ? instructions
+    : `Continue to get a device code. Enter it on the ${backends[id]} verification page, then return here.`;
+}
+$('flowBackend').onchange = guidance;
+function stage(id, text = '', cls = 'muted') {
+  for (const part of ['flowIdle','flowPending','flowAwaitingCode']) $(part).hidden = part !== id;
+  message('flowMessage',text,cls);
+  $('flowMessage').hidden = !text;
+  $('flowClose').textContent = id === 'end' ? 'Close' : 'Cancel';
+}
+function openFlow(a) {
+  if (!token()) return promptToken();
+  $('flowTitle').textContent = a ? 'Re-login · ' + a.label : 'Add account';
+  $('flowBackend').value = a?.backend || 'codex';
+  guidance();
+  stage('flowIdle');
+  dialog.showModal();
+  if (a) beginFlow(a);
+}
+$('add').onclick = () => openFlow();
+dialog.onclose = () => {
+  flow?.abort(); clearTimeout(flowTimer);
+  $('flowEnterprise').value = $('flowCodeInput').value = $('flowUserCode').textContent = '';
+  for (const id of ['flowVerifyUrl','flowAuthorizeUrl']) $(id).removeAttribute('href');
+};
+function flowLink(id, url, text) {
+  const link = new URL(url);
+  if (link.protocol !== 'https:') throw Error('Expected a secure authorization URL.');
+  $(id).href = link.href;
+  $(id).textContent = `${text} ↗ ${link.host}`;
+}
+function authorized() {
+  stage('end','Account authorized.','good');
   loadState();
 }
-async function relogin(id) {
-  const res = await api('/admin/api/accounts/' + id + '/relogin', { method: 'POST' });
-  if (res.ok) {
-    const data = await res.json();
-    document.getElementById('flowDialog').showModal();
-    document.getElementById('flowIdle').style.display = 'none';
-    document.getElementById('flowPending').style.display = 'block';
-    pollFlow(data.flow_id);
-  }
+$('flowIdle').onsubmit = e => { e.preventDefault(); beginFlow(); };
+async function beginFlow(account) {
+  const body = {backend:$('flowBackend').value};
+  const enterprise = $('flowEnterprise').value.trim();
+  if (body.backend === 'copilot' && enterprise) body.enterprise_url = enterprise;
+  flow = new AbortController();
+  const {signal} = flow;
+  stage(null,'Starting authorization…');
+  try {
+    const data = account ? await api(accountPath(account) + '/relogin','POST',undefined,signal) : await api('flows','POST',body,signal);
+    const path = 'flows/' + encodeURIComponent(data.flow_id);
+    async function poll(result) {
+      try {
+        const state = (result || await api(path,'GET',undefined,signal)).flow.state;
+        if (signal.aborted) return;
+        if (state.state === 'authorized') return authorized();
+        if (state.state === 'pending') {
+          flowLink('flowVerifyUrl',state.verify_url,'Verify device');
+          $('flowUserCode').textContent = state.user_code;
+          stage('flowPending','Waiting for authorization…');
+          flowTimer = setTimeout(poll,2000);
+        } else if (state.state === 'awaiting_code') {
+          flowLink('flowAuthorizeUrl',state.authorize_url,'Sign in');
+          stage('flowAwaitingCode');
+          $('flowAwaitingCode').onsubmit = async e => {
+            e.preventDefault();
+            const code = $('flowCodeInput').value.trim();
+            if (!code) return;
+            $('flowCodeInput').value = '';
+            stage(null,'Completing authorization…');
+            try { await api(path + '/code','POST',{code},signal); if (!signal.aborted) authorized(); }
+            catch (error) { if (!signal.aborted) stage('end',error.message,'bad'); }
+          };
+        } else stage('end',state.message || 'Authorization failed.','bad');
+      } catch (e) { if (!signal.aborted) stage('end',e.message,'bad'); }
+    }
+    await poll(data);
+  } catch (e) { if (!signal.aborted) stage('end',e.message,'bad'); }
 }
-async function refreshToken(id) {
-  const res = await api('/admin/api/accounts/' + id + '/refresh', { method: 'POST' });
-  const data = await res.json().catch(() => ({}));
-  if (res.ok) {
-    alert(`${data.label}: token refreshed; account is now ${data.status}.`);
-  } else {
-    alert('Refresh failed: ' + (data.message || data.error || res.status));
-  }
-  loadState();
-}
-async function useReset(id, force = false) {
-  if (!force && !confirm('Redeem one banked Codex reset for this account now?')) return;
-  const res = await api('/admin/api/accounts/' + id + '/reset' + (force ? '?force=true' : ''), { method: 'POST' });
-  const data = await res.json().catch(() => ({}));
-  if (res.ok) {
-    alert(`Reset outcome: ${data.outcome}. ${data.label} is now ${data.status}; ${data.available_resets} reset(s) remaining.`);
-  } else if ((data.error === 'not_rate_limited' || data.error === 'already_redeemed') && confirm(data.message + '\n\nRedeem anyway?')) {
-    return useReset(id, true);
-  } else {
-    alert('Reset failed: ' + (data.message || data.error || res.status));
-  }
-  loadState();
-}
-async function del(id) {
-  if (!confirm('Remove this account from the pool?')) return;
-  await api('/admin/api/accounts/' + id, { method: 'DELETE' });
-  loadState();
-}
-async function refreshCopilotCatalog() {
-  await api('/admin/api/catalog/refresh-copilot', { method: 'POST' });
-  loadState();
-}
-function copySnippet() {
-  navigator.clipboard.writeText(document.getElementById('snippet').textContent);
-}
-
-if (!token()) document.getElementById('tokenDialog').showModal();
-loadState();
-loadCatalog().then(() => loadState());
-setInterval(loadState, 5000);
+selectTab();
+if (token()) loadState(); else promptToken();
+setInterval(countdowns,1000);
+setInterval(() => {
+  if (!paused && token() && !document.hidden && !$('refresh').disabled && !$('accounts').querySelector('button:disabled')) loadState();
+},5000);
 </script>
 </body>
 </html>
