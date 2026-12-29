@@ -105,7 +105,7 @@ impl TokenManager {
                 }
                 self.force_refresh(&account.id).await
             }
-            crate::models::BackendId::Claude => {
+            crate::models::BackendId::Claude | crate::models::BackendId::Grok => {
                 if let Some(token) = &account.access_token {
                     if account
                         .expires_at
@@ -175,6 +175,31 @@ impl TokenManager {
                     tokens
                         .refresh_token
                         .as_deref()
+                        .or(Some(refresh_token.as_str())),
+                    Some(&tokens.access_token),
+                    expires_at,
+                    None,
+                    None,
+                );
+                Ok(tokens.access_token)
+            }
+            crate::models::BackendId::Grok => {
+                let tokens = crate::grok::refresh(&self.client, &refresh_token)
+                    .await
+                    .map_err(|e| TokenError::RefreshFailed(e.to_string()))?;
+                let expires_at = crate::grok::token_expires_at(
+                    &tokens.access_token,
+                    tokens.expires_in,
+                    now_ms(),
+                );
+                // xAI rotates the refresh token on every refresh: persist the rotated token
+                // immediately so subsequent refreshes never replay a consumed token.
+                self.store.update_tokens(
+                    account_id,
+                    tokens
+                        .refresh_token
+                        .as_deref()
+                        .filter(|s| !s.is_empty())
                         .or(Some(refresh_token.as_str())),
                     Some(&tokens.access_token),
                     expires_at,

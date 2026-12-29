@@ -493,13 +493,17 @@ pub fn connect(args: &ConnectArgs, underclass_store: &crate::store::Store) -> Re
     }
 
     let api_key = resolve_api_key(args, underclass_store)?;
-    let models = underclass_store.catalog(crate::models::BackendId::Codex);
-    let copilot_models = underclass_store.catalog(crate::models::BackendId::Copilot);
-    let mut all_models = models;
-    let seen: std::collections::HashSet<String> = all_models.iter().map(|m| m.id.clone()).collect();
-    for m in copilot_models {
-        if !seen.contains(&m.id) {
-            all_models.push(m);
+    let mut all_models = underclass_store.catalog(crate::models::BackendId::Codex);
+    let mut seen: std::collections::HashSet<String> =
+        all_models.iter().map(|m| m.id.clone()).collect();
+    for backend in [
+        crate::models::BackendId::Copilot,
+        crate::models::BackendId::Grok,
+    ] {
+        for m in underclass_store.catalog(backend) {
+            if seen.insert(m.id.clone()) {
+                all_models.push(m);
+            }
         }
     }
     if all_models.is_empty() {

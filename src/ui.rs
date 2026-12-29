@@ -223,6 +223,14 @@ pub async fn start_flow(
         )
         .await
         .map_err(|e| e.to_string()),
+        BackendId::Grok => crate::grok::start_flow(
+            state.client.clone(),
+            state.store.clone(),
+            state.flows.clone(),
+            None,
+        )
+        .await
+        .map_err(|e| e.to_string()),
     };
     match result {
         Ok(flow_id) => {
@@ -398,6 +406,14 @@ pub async fn relogin_account(
         .await
         .map_err(|e| e.to_string()),
         BackendId::Claude => crate::claude::start_flow(
+            state.client.clone(),
+            state.store.clone(),
+            state.flows.clone(),
+            Some(id.clone()),
+        )
+        .await
+        .map_err(|e| e.to_string()),
+        BackendId::Grok => crate::grok::start_flow(
             state.client.clone(),
             state.store.clone(),
             state.flows.clone(),

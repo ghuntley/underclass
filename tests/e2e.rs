@@ -373,6 +373,7 @@ fn openai_surfaces() -> std::collections::HashMap<BackendId, Vec<Surface>> {
         (BackendId::Codex, vec![Surface::OpenAI]),
         (BackendId::Copilot, vec![Surface::OpenAI]),
         (BackendId::Claude, vec![Surface::Anthropic]),
+        (BackendId::Grok, vec![Surface::OpenAI]),
     ])
 }
 
@@ -403,6 +404,10 @@ async fn spawn_app(
     backends.insert(BackendId::Codex, Arc::new(CodexBackend { cooldown_ms }));
     backends.insert(BackendId::Copilot, Arc::new(CopilotBackend { cooldown_ms }));
     backends.insert(BackendId::Claude, Arc::new(ClaudeBackend { cooldown_ms }));
+    backends.insert(
+        BackendId::Grok,
+        Arc::new(underclass::grok::GrokBackend { cooldown_ms }),
+    );
     let core = PoolCore::new(&store, backend_surfaces(&backends));
     let pool = Arc::new(Mutex::new(core));
     let logs: Arc<Mutex<VecDeque<RequestLogEntry>>> = Arc::new(Mutex::new(VecDeque::new()));
@@ -1519,4 +1524,116 @@ async fn e2e_anthropic_messages_alias_serves_the_same_surface() {
         .iter()
         .any(|token| token == "claude-alias-token");
     assert!(served, "the alias reached the upstream");
+}
+
+#[tokio::test]
+async fn e2e_grok_routes_with_cli_headers_and_strips_rejected_params() {
+    use axum::extract::State as AxState;
+    use axum::routing::post as ax_post;
+    use axum::{Json as AxJson, Router as AxRouter};
+
+    #[derive(Default)]
+    struct Capture {
+        headers: Vec<(String, String)>,
+        body: Option<serde_json::Value>,
+    }
+
+    let captured = Arc::new(Mutex::new(Capture::default()));
+    let app = AxRouter::new()
+        .route(
+            "/v1/responses",
+            ax_post(
+                |AxState(cap): AxState<Arc<Mutex<Capture>>>,
+                 headers: axum::http::HeaderMap,
+                 AxJson(body): AxJson<serde_json::Value>| async move {
+                    let mut c = cap.lock().unwrap();
+                    c.headers = headers
+                        .iter()
+                        .filter_map(|(k, v)| {
+                            v.to_str()
+                                .ok()
+                                .map(|s| (k.as_str().to_string(), s.to_string()))
+                        })
+                        .collect();
+                    c.body = Some(body);
+                    AxJson(serde_json::json!({
+                        "id": "resp_grok_1",
+                        "object": "response",
+                        "status": "completed",
+                        "output": [{
+                            "type": "message",
+                            "role": "assistant",
+                            "content": [{"type": "output_text", "text": "hello from grok"}]
+                        }],
+                        "usage": {"input_tokens": 5, "output_tokens": 3}
+                    }))
+                },
+            ),
+        )
+        .with_state(captured.clone());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    // SAFETY: test-only env var for the grok upstream override.
+    unsafe {
+        std::env::set_var(
+            "UNDERCLASS_GROK_UPSTREAM",
+            format!("http://{addr}/v1/responses"),
+        );
+    }
+
+    let store = Arc::new(Store::in_memory().unwrap());
+    store.set_catalog(BackendId::Grok, &[model("grok-4.6")]);
+    let mut grok_acc = account("grok-1", BackendId::Grok, "grok-access-token");
+    grok_acc.refresh_token = Some("grok-refresh-1".into());
+    store.upsert_account(&grok_acc);
+    let (base, _logs) = spawn_app(store, 60_000).await;
+
+    let response = reqwest::Client::new()
+        .post(format!("{base}/v1/responses"))
+        .header("Authorization", "Bearer test-key")
+        .json(&serde_json::json!({
+            "model": "grok-4.6",
+            "input": "hi",
+            "store": true,
+            "service_tier": "auto",
+            "text": {"verbosity": "low"},
+            "reasoning": {"effort": "high", "summary": "auto"}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let resp_json: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(resp_json["id"], "resp_grok_1");
+
+    let cap = captured.lock().unwrap();
+    let header = |name: &str| {
+        cap.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    };
+    assert_eq!(header("authorization"), Some("Bearer grok-access-token"));
+    assert_eq!(
+        header("x-xai-token-auth"),
+        Some(underclass::grok::GROK_TOKEN_AUTH)
+    );
+    assert_eq!(
+        header("x-grok-client-identifier"),
+        Some(underclass::grok::GROK_CLIENT_IDENTIFIER)
+    );
+    assert_eq!(
+        header("x-grok-client-version"),
+        Some(underclass::grok::GROK_CLIENT_VERSION)
+    );
+    let sent = cap.body.as_ref().unwrap();
+    assert_eq!(sent["store"], serde_json::json!(false));
+    assert!(sent.get("service_tier").is_none());
+    assert!(sent.get("text").is_none());
+    assert_eq!(sent["reasoning"], serde_json::json!({"effort": "high"}));
 }

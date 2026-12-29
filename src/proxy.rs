@@ -714,11 +714,17 @@ async fn attempt_account(
     }
     let mut outbound_body: Value = serde_json::from_slice(&body_bytes).unwrap_or(Value::Null);
     let codex = selection.backend == BackendId::Codex;
+    let grok = selection.backend == BackendId::Grok;
     let chat = endpoint.ends_with("/chat/completions");
     let client_stream = outbound_body.get("stream").and_then(Value::as_bool) == Some(true);
-    // Codex only speaks the Responses API, streamed.
-    if codex && chat {
+    // Codex and Grok only speak the Responses API.
+    if (codex || grok) && chat {
         crate::codex::chat_to_responses(&mut outbound_body);
+        if grok {
+            if let Some(obj) = outbound_body.as_object_mut() {
+                obj.insert("stream".to_string(), Value::Bool(true));
+            }
+        }
     }
     backend.inject_headers(
         &account,
@@ -1078,7 +1084,7 @@ async fn attempt_account(
                 replay,
             };
         }
-        if codex && (!client_stream || chat) {
+        if (codex && (!client_stream || chat)) || (grok && chat) {
             let mut bytes: Vec<u8> = Vec::new();
             for chunk in held.drain(..) {
                 bytes.extend_from_slice(&chunk);

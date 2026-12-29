@@ -1,7 +1,7 @@
 use underclass::provider::BackendMap;
 use underclass::{
-    claude, cli, codex, config, copilot, flows, logging, models, monitor, pool, proxy, stats_api,
-    store, tokens, top, ui,
+    claude, cli, codex, config, copilot, flows, grok, logging, models, monitor, pool, proxy,
+    stats_api, store, tokens, top, ui,
 };
 
 use clap::{Parser, Subcommand};
@@ -166,6 +166,7 @@ async fn async_serve(bind_override: Option<String>) -> Result<(), Box<dyn std::e
         copilot::fallback_catalog(),
     );
     seed_catalog(&store, models::BackendId::Claude, claude::default_catalog());
+    seed_catalog(&store, models::BackendId::Grok, grok::default_catalog());
 
     let client = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
@@ -190,6 +191,12 @@ async fn async_serve(bind_override: Option<String>) -> Result<(), Box<dyn std::e
         models::BackendId::Claude,
         Arc::new(claude::ClaudeBackend {
             cooldown_ms: cfg.claude_cooldown_ms,
+        }),
+    );
+    backends.insert(
+        models::BackendId::Grok,
+        Arc::new(grok::GrokBackend {
+            cooldown_ms: cfg.grok_cooldown_ms,
         }),
     );
     // The pool learns which surfaces each backend serves from the backends themselves.
@@ -492,6 +499,7 @@ fn reset_catalogs_without_accounts(state: &Arc<proxy::AppState>) {
         (models::BackendId::Copilot, copilot::fallback_catalog()),
         (models::BackendId::Claude, claude::default_catalog()),
         (models::BackendId::Codex, codex::default_catalog()),
+        (models::BackendId::Grok, grok::default_catalog()),
     ];
     for (backend, catalog) in defaults {
         if accounts.iter().any(|a| a.backend == backend) {
@@ -770,6 +778,13 @@ async fn refresh_identities_on_boot(state: &Arc<proxy::AppState>) {
                     }
                     Err(_) => None,
                 }
+            }
+            models::BackendId::Grok => {
+                let token = match state.tokens.access_token(&account).await {
+                    Ok(token) => token,
+                    Err(_) => continue,
+                };
+                grok::identity_from_token(&token)
             }
         };
         let Some(identity) = identity else {

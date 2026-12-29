@@ -6,6 +6,7 @@ pub enum BackendId {
     Codex,
     Copilot,
     Claude,
+    Grok,
 }
 
 impl BackendId {
@@ -14,6 +15,7 @@ impl BackendId {
             BackendId::Codex => "codex",
             BackendId::Copilot => "copilot",
             BackendId::Claude => "claude",
+            BackendId::Grok => "grok",
         }
     }
 
@@ -22,12 +24,18 @@ impl BackendId {
             "codex" => Some(BackendId::Codex),
             "copilot" => Some(BackendId::Copilot),
             "claude" => Some(BackendId::Claude),
+            "grok" => Some(BackendId::Grok),
             _ => None,
         }
     }
 
-    pub fn all() -> [BackendId; 3] {
-        [BackendId::Codex, BackendId::Copilot, BackendId::Claude]
+    pub fn all() -> [BackendId; 4] {
+        [
+            BackendId::Codex,
+            BackendId::Copilot,
+            BackendId::Claude,
+            BackendId::Grok,
+        ]
     }
 }
 

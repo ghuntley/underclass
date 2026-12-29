@@ -20,6 +20,7 @@ fn openai_surfaces() -> HashMap<BackendId, Vec<Surface>> {
         (BackendId::Codex, vec![Surface::OpenAI]),
         (BackendId::Copilot, vec![Surface::OpenAI]),
         (BackendId::Claude, vec![Surface::Anthropic]),
+        (BackendId::Grok, vec![Surface::OpenAI]),
     ])
 }
 
