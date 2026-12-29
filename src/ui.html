@@ -16,8 +16,9 @@
 [hidden] { display: none !important }
 body, h1, h2, h3, p, pre { margin: 0 }
 h1 { font-size: 1.32rem; letter-spacing: -.04em }
-h2 { font-size: 1.13rem; letter-spacing: -.02em }
-h3 { font-size: 1rem }
+h2 { font-size: 1.18rem; letter-spacing: -.025em; font-weight: 650 }
+h3 { font-size: 1rem; letter-spacing: -.015em }
+body { -webkit-font-smoothing: antialiased; overflow-wrap: anywhere }
 p, small, .muted, label { color: var(--muted); font-size: .89rem }
 a, .good { color: var(--accent) }
 .warn { color: var(--warn) }
@@ -50,19 +51,27 @@ header svg { color: var(--accent) }
 #connection { font-size: .84rem; margin-right: 6px }
 #connection::before, .status::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 100%; background: currentColor }
 main { padding-bottom: 48px }
-[role=tablist] { display: flex; overflow: auto; gap: 24px; margin-bottom: 22px; border-bottom: 1px solid var(--line) }
-[role=tab] { padding: 17px 2px 14px; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; outline-offset: -3px }
+[role=tablist] { display: flex; overflow-x: auto; scrollbar-width: none; padding-inline: 3px; scroll-padding-inline: 12px; gap: 24px; margin-bottom: 22px; border-bottom: 1px solid var(--line) }
+[role=tablist]::-webkit-scrollbar { display: none }
+[role=tab] { flex: none; max-width: none; display: inline-flex; align-items: center; gap: 4px; padding: 17px 2px 14px; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; outline-offset: -3px }
 [role=tab][aria-selected=true] { color: var(--accent); border-color: currentColor }
 .count { display: inline-block; margin-left: 5px; padding: 1px 7px; font-size: .79rem; border-radius: 6px; background: var(--raised); color: var(--muted) }
 .count:empty, [role=alert]:empty { display: none }
 [role=alert] { color: var(--red); overflow-wrap: anywhere }
 #notice:not(:empty) { margin-bottom: 14px }
-.card, dialog { padding: 19px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; color: var(--text) }
+[aria-selected=true] .count { color: var(--accent); background: #63e3c119 }
+[role=alert].bad:not(:empty) { padding: 10px 13px; background: #ff889610; border-left: 3px solid var(--red); border-radius: 4px }
+.card, dialog { padding: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; color: var(--text); box-shadow: inset 0 1px #ffffff05, 0 4px 14px #0002 }
+.references { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(480px,100%),1fr)); gap: 16px; align-items: start }
+.references pre { white-space: pre-wrap; font-size: .86rem }
+.references code { color: var(--text) }
 .metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(128px,1fr)); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; gap: 1px; background: var(--line) }
-.metric { padding: 13px 15px; background: #10151d }
-@media (min-width: 781px) and (max-width: 1020px) {
-  .metrics { grid-template-columns: repeat(4,minmax(0,1fr)) }
-  .metric:nth-child(7) { grid-column: span 2 }
+.metric { padding: 13px 15px; background: #0f151e }
+.metric .detail { font-size: .8rem; color: var(--muted) }
+#poolTotals { grid-template-columns: repeat(8,minmax(0,1fr)) }
+@media (min-width: 781px) and (max-width: 1170px) {
+  #poolTotals, #statsTotals { grid-template-columns: repeat(4,minmax(0,1fr)) }
+  #statsTotals .metric:last-child { grid-column: span 2 }
   #usageTotals { grid-template-columns: repeat(5,minmax(0,1fr)) }
 }
 .pager { justify-self: center }
@@ -73,13 +82,24 @@ button.pill { min-height: 32px; gap: 9px; padding: 4px 12px }
 .pill[aria-pressed=true] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor }
 .codex { color: #64e3b3 } .copilot { color: #c2a6ff } .claude { color: #ffa981 }
 .grok { color: #d2dce8 } .gemini { color: #82bbff } .antigravity { color: #f499cd }
-.scroll { overflow-x: auto; margin-inline: -19px; scrollbar-color: #405063 transparent }
+.scroll { overflow-x: auto; margin-inline: -20px; scrollbar-color: #405063 transparent }
+#accounts td:first-child { font-weight: 600; white-space: normal; min-width: 155px; max-width: 270px }
+#accounts small { font-weight: 400 }
+.actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 5px; min-width: 185px }
+.searchQuota { display: grid; justify-items: start; gap: 4px; font-size: .86rem }
+.searchQuota .pill { gap: 0; border-radius: 6px }
+#statsTable tbody tr:first-child { font-weight: 600; background: #63e3c108 }
 table { border-collapse: collapse; width: 100%; font-size: .9rem; white-space: nowrap }
 th, td { padding: 11px 13px; text-align: left; border-bottom: 1px solid var(--line) }
 th:first-child, td:first-child { padding-left: 19px }
 th:last-child, td:last-child { padding-right: 19px }
 th { font-size: .8rem; color: var(--muted); font-weight: 550; background: #161e28; border-top: 1px solid var(--line) }
-tr:hover { background: #ffffff04 }
+tr:hover { background: #ffffff07 }
+.empty { background: #0b0f1544; font-size: .95rem }
+#chart .bar { font-size: .82rem; margin-top: 7px }
+#chartMode { display: flex; padding: 3px; border-radius: 9px; background: var(--bg); max-width: 100%; flex-wrap: wrap }
+#chartMode button { flex: auto; background: transparent; border: none; color: var(--muted); font-size: .86rem; min-height: 32px }
+#chartMode [aria-pressed=true] { background: var(--raised); color: var(--accent) }
 .num, .numbers :is(td,th):not(:first-child) { text-align: right }
 .empty { padding: 32px 16px; text-align: center; white-space: normal; color: var(--muted) }
 td button { min-height: 30px; padding: 4px 8px; font-size: .84rem }
@@ -95,6 +115,8 @@ progress.high { accent-color: var(--warn) }
 .bucket { flex: 1; display: flex; flex-direction: column-reverse; border-bottom: 2px solid #455162; min-width: 0; cursor: crosshair }
 .bucket:hover { background: #ffffff14 }
 .bucket i { margin-inline: min(2px, 6%); min-height: 2px }
+.bucket i:only-child { border-radius: 3px 3px 0 0 }
+#legend:empty { display: none }
 #tip { position: absolute; bottom: 40%; pointer-events: none; white-space: pre-line; width: max-content; max-width: 100%; padding: 10px 14px; background: #060a10; border: 1px solid #455162; border-radius: 8px; font-size: .85rem; box-shadow: 0 6px 18px #0006 }
 #legend { gap: 8px 17px; font-size: .85rem }
 #legend i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px }
@@ -111,7 +133,27 @@ dialog h2 { margin-bottom: 14px }
   [role=tablist] { gap: 16px; margin-bottom: 14px }
   .card { padding: 13px }
   .scroll { margin-inline: -13px }
-  .metrics { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .metrics, #poolTotals { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .stack { gap: 13px }
+  .accountFilters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: 100% }
+  #search { grid-column: 1/-1; width: 100% }
+  #accounts, #accounts tbody { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px }
+  #accounts { padding-inline: 13px; white-space: normal }
+  #accounts thead { display: none }
+  #accounts tr { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.35fr); align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #0e141c }
+  #accounts td { padding: 0; border: none }
+  #accounts td:first-child, #accounts td:nth-child(n+6) { grid-column: 1/-1; min-width: 0; max-width: 100% }
+  #accounts td:first-child { font-size: 1rem }
+  #accounts td:nth-child(3) { justify-self: end }
+  #accounts .pill { white-space: normal }
+  #accounts td:nth-child(4) { text-align: left }
+  #accounts td[data-label]::before { content: attr(data-label); color: var(--muted); margin-right: 6px; font-size: .83rem }
+  #accounts td:nth-child(6) { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px }
+  #accounts .actions { min-width: 0; padding-top: 10px; border-top: 1px solid var(--line); justify-content: start }
+  .actions button { flex: auto; min-height: 36px }
+  .searchQuota { justify-items: end }
+  #pills { gap: 6px }
+  #pills button { flex: auto; justify-content: space-between }
   .metric { padding: 9px 12px }
   .metric:last-child:nth-child(odd) { grid-column: 1/-1 }
   .row > :is(input,select) { flex: auto }
@@ -154,7 +196,7 @@ dialog h2 { margin-bottom: 14px }
     <section class="card stack">
       <div class="bar">
         <h2>Accounts <span class="count" id="filteredCount"></span></h2>
-        <div class="row">
+        <div class="row accountFilters">
           <input type="search" id="search" aria-label="Search label or account ID" placeholder="Search label or ID">
           <select id="backend" aria-label="Filter backend"><option value="">All backends</option></select>
           <select id="status" aria-label="Filter account status"><option value="">All statuses</option></select>
@@ -180,7 +222,7 @@ dialog h2 { margin-bottom: 14px }
         <form id="statsForm" class="row">
           <select id="statsRange" aria-label="Range">
             <option value="24h|hour">24 hours · hourly</option><option value="7d|hour">7 days · hourly</option>
-            <option value="30d|day">30 days · daily</option><option value="90d|day" selected>90 days · daily</option>
+            <option value="30d|day" selected>30 days · daily</option><option value="90d|day">90 days · daily</option>
             <option value="1y|day">1 year · daily</option><option value="2y|day">2 years · daily</option>
           </select>
           <select id="statsBy" aria-label="Group by"><option value="total">Over time</option><option value="model">By model</option><option value="account">By account</option></select>
@@ -189,16 +231,23 @@ dialog h2 { margin-bottom: 14px }
       </div>
       <p role="alert" id="statsError"></p>
       <div class="metrics" id="statsTotals"></div>
-      <div class="bar"><h3>Upstream events</h3><small id="scale"></small></div>
+      <div class="bar">
+        <div id="chartMode" role="group" aria-label="Chart metric">
+          <button id="showRequests" aria-pressed="true">Requests over time</button>
+          <button id="showEvents" aria-pressed="false">Upstream events</button>
+        </div>
+        <small id="scale"></small>
+      </div>
       <div id="chart">
-        <div id="strip" tabindex="0" role="group" aria-label="Upstream events, use arrow keys to inspect UTC buckets"></div>
+        <div id="strip" tabindex="0" role="group" aria-label="Use arrow keys to inspect UTC buckets"></div>
         <div id="tip" hidden role="tooltip"></div>
         <div class="bar muted"><span id="first"></span><span id="last"></span></div>
       </div>
       <div class="row muted" id="legend"></div>
     </section>
     <section class="card stack">
-      <div class="bar"><h2>Breakdown</h2><small>UTC · Sessions count distinct prompt-cache keys</small></div>
+      <div class="bar"><h2>Breakdown</h2><label class="check"><input type="checkbox" id="hideEmpty" checked>Hide empty</label></div>
+      <small>UTC · Sessions count distinct prompt-cache keys</small>
       <div class="scroll"><table id="statsTable" class="numbers" aria-label="Statistics breakdown">
         <thead><tr><th id="dimension">Time</th><th>Requests</th><th>Sessions</th><th>Tokens in</th><th>Tokens out</th><th>Peak</th><th>Mean</th><th title="Failed, incomplete or truncated streams">Failed</th><th>Overload</th><th>Policy</th><th>Quota</th><th>Retries exhausted</th><th>Upstream failed</th><th>Cooling</th><th>Saturated</th></tr></thead><tbody></tbody>
       </table></div>
@@ -254,11 +303,28 @@ dialog h2 { margin-bottom: 14px }
       <label>JSON array · id, name, context, input, output<textarea id="catalogEditor" spellcheck="false" rows="12" disabled></textarea></label>
       <div class="row"><button id="format">Format &amp; validate</button><button class="primary" id="save">Save catalog</button><span id="catalogMsg" role="status"></span></div>
     </section>
+    <div class="references">
     <section class="card stack">
       <div class="bar"><h2>Connect a client</h2><button id="copySnippet">Copy snippet</button></div>
       <p>Run <code>underclass connect</code>, or merge this into <code>~/.config/opencode/opencode.json</code>. Replace <code>&lt;proxy-key&gt;</code> with your proxy key, not the admin token.</p>
       <pre id="snippet"></pre>
     </section>
+    <section class="card stack">
+      <div class="bar"><h2>Web Search API</h2><button id="copySearch">Copy curl</button></div>
+      <div class="row"><strong class="mono good">POST /v1/web_search</strong><small>Alias <code>/v1/search</code></small></div>
+      <p>Searches use the Antigravity pool and a separate quota from chat. Replace <code>&lt;proxy-key&gt;</code> with your proxy key.</p>
+      <pre id="searchExample"></pre>
+      <p>Only <code>query</code> is required. Optionally set <code>max_results</code>, <code>allowed_domains</code> and <code>blocked_domains</code> (arrays of domains), or <code>model</code>.</p>
+      <h3>Example response</h3>
+      <pre>{
+  "query": "Rust docs", "queries": ["Rust docs"],
+  "answer": "See the Rust documentation.",
+  "results": [{"title": "Rust", "url": "https://doc.rust-lang.org/", "snippet": "Rust documentation"}],
+  "citations": [{"title": "Rust", "url": "https://doc.rust-lang.org/", "text": "Rust documentation", "start_index": 8, "end_index": 26}],
+  "model": "…", "account": "…"
+}</pre>
+    </section>
+    </div>
   </div>
 </main>
 <dialog id="tokenDialog" aria-labelledby="tokenTitle">
@@ -319,11 +385,12 @@ function button(text, action, cls) {
   return b;
 }
 function metrics(id, items) {
-  $(id).replaceChildren(...items.map(([label, value, cls]) => {
+  $(id).replaceChildren(...items.map(([label, value, cls, detail]) => {
     const item = el('div', null, 'metric');
     const amount = el('b', typeof value === 'number' ? compact.format(value) : value, cls);
     amount.title = number(value);
     item.append(el('small', label), amount);
+    if (detail) item.append(el('span',detail,'detail'));
     return item;
   }));
 }
@@ -343,7 +410,7 @@ function table(id, rows, empty, append = false) {
   body.append(...rows);
   if (!body.rows.length) {
     const td = body.insertRow().insertCell();
-    td.colSpan = $(id).tHead.rows[0].cells.length;
+    td.colSpan = $(id).tHead.querySelectorAll('th:not([hidden])').length;
     td.className = 'empty';
     td.textContent = empty;
   }
@@ -361,6 +428,11 @@ async function copy(b, source) {
 }
 $('copyCode').onclick = e => copy(e.currentTarget, 'flowUserCode');
 $('copySnippet').onclick = e => copy(e.currentTarget, 'snippet');
+$('searchExample').textContent = `curl -X POST '${location.origin}/v1/web_search' \\
+  -H 'Authorization: Bearer <proxy-key>' \\
+  -H 'Content-Type: application/json' \\
+  -d '{"query":"Rust docs","max_results":5,"allowed_domains":["rust-lang.org"],"blocked_domains":[]}'`;
+$('copySearch').onclick = e => copy(e.currentTarget, 'searchExample');
 
 // Authentication and navigation
 const tokenKey = 'underclass_token';
@@ -418,6 +490,7 @@ function selectTab() {
     tab.tabIndex = selected ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   }
+  active.scrollIntoView({block:'nearest',inline:'nearest'});
   panel = active.getAttribute('aria-controls');
   if (token()) loadPanel();
 }
@@ -479,13 +552,30 @@ for (const [id,name] of Object.entries(statuses)) $('status').add(new Option(nam
 function backendBadge(id) {
   return Object.hasOwn(backends,id) ? el('span',backends[id],'pill ' + id) : el('span',id || '—','muted');
 }
+/**
+ * @cc [owner:ghuntley,label:product] search-readiness
+ * Search readiness MUST exclude disabled and auth-error accounts and use the separate
+ * search cooldown, not the chat cooldown.
+ */
+function searchReady(a) {
+  return !['disabled','auth_error'].includes(a.status) && a.web_search.status === 'healthy';
+}
 function renderPool() {
   const {accounts} = snapshot;
+  const search = accounts.filter(a => a.web_search);
+  const ready = search.filter(searchReady).length;
+  const cooling = search.filter(a => a.web_search.status === 'cooling').length;
+  const searches = search.reduce((n,a) => n + a.web_search.requests_24h,0);
   const sum = field => accounts.reduce((n,a) => n + a[field],0);
   $('accountCount').textContent = accounts.length;
   metrics('poolTotals', [ ['Accounts',accounts.length],
-    ...Object.entries(statuses).map(([id,label]) => [label,accounts.filter(a => a.status === id).length,colors[id]]),
-    ['In flight',sum('inflight')], ['Sticky sessions',sum('sticky_sessions')] ]);
+    ...Object.entries(statuses).map(([id,label]) => {
+      const count = accounts.filter(a => a.status === id).length;
+      return [label,count,count ? colors[id] : 'muted'];
+    }),
+    ['In flight',sum('inflight')], ['Sticky sessions',sum('sticky_sessions')],
+    ['Web Search',`${ready}/${search.length}`,cooling ? 'warn' : ready ? 'good' : 'muted',
+      search.length ? `${cooling ? cooling + ' cooling' : ready ? 'Ready' : 'Unavailable'} · ${number(searches)} / 24h` : 'No Antigravity'] ]);
   for (const pill of $('pills').children) {
     const group = accounts.filter(a => a.backend === pill.dataset.backend);
     pill.lastChild.textContent = group.filter(a => a.status === 'healthy').length + '/' + group.length;
@@ -523,22 +613,24 @@ function quota(a) {
   }
   if (a.web_search) {
     const ws = a.web_search;
-    const line = el('small');
+    const line = el('div',null,'searchQuota');
+    const state = el('span',null,'pill status');
     if (ws.status === 'cooling') {
       const timer = el('span');
       timer.dataset.cooling = received + ws.cooling_remaining_ms;
-      line.className = 'warn';
-      line.append('Search cooling · ', timer, ` (${ws.requests_24h}/24h)`);
+      state.classList.add('warn');
+      state.append('Search cooling · ',timer);
       if (ws.last_error) line.title = ws.last_error;
     } else {
-      line.textContent = ws.requests_total > 0
-        ? `Search: ${ws.requests_24h}/24h (${ws.requests_total} total)`
-        : 'Search: ready';
+      const ready = searchReady(a);
+      state.classList.add(ready ? 'good' : 'muted');
+      state.textContent = ready ? 'Search ready' : 'Search unavailable';
     }
+    line.append(state,el('span',`${number(ws.requests_24h)} / 24h · ${number(ws.requests_total)} total`));
     box.append(line);
   }
   if (!box.children.length) box.append(el('span',o?.status || (usage ? 'Unavailable' : '—'),'muted'));
-  if (resets(a) != null) {
+  if (resets(a) > 0) {
     const credits = el('small',`${resets(a)} banked reset${resets(a) === 1 ? '' : 's'}`);
     const dates = usage?.credit_expirations?.filter(Boolean).map(ms => new Date(ms).toLocaleDateString());
     if (dates?.length) credits.title = 'Expires ' + dates.join(', ');
@@ -569,6 +661,7 @@ function renderAccounts() {
     }
     const tr = row(name,backendBadge(a.backend),badge,a.inflight,a.sticky_sessions,quota(a),actions(a));
     tr.dataset.account = a.id;
+    for (const i of [3,4,5]) tr.cells[i].dataset.label = $('accounts').tHead.rows[0].cells[i].textContent;
     return tr;
   });
   table('accounts',rows,snapshot.accounts.length ? 'No matches. Clear the search or change filters.' : 'No accounts yet. Choose Add account to connect a subscription.');
@@ -581,7 +674,7 @@ function renderAccounts() {
 for (const id of ['backend','status','search']) $(id).oninput = renderAccounts;
 function accountPath(a) { return 'accounts/' + encodeURIComponent(a.id); }
 function actions(a) {
-  const box = el('div',null,'num');
+  const box = el('div',null,'num actions');
   function add(label, action, cls) {
     box.append(' ',button(label, async event => {
       const b = event.currentTarget;
@@ -632,13 +725,20 @@ function latency(ms) {
   const cls = ms == null ? 'muted' : ms >= 5000 ? 'bad' : ms >= 1000 ? 'warn' : 'good';
   return el('span',ms == null ? '—' : number(ms) + ' ms','num ' + cls);
 }
+function cacheKey(key) {
+  if (!key || key.length <= 20) return key;
+  const short = el('span',`${key.slice(0,8)}…${key.slice(-4)}`,'mono');
+  short.title = key;
+  return short;
+}
 function renderRequests() {
   if (!snapshot) return;
   const q = $('requestFilter').value.trim().toLowerCase();
   const rows = snapshot.requests.filter(r => [r.model,r.backend,r.status,r.stream_outcome,r.error_code,Math.floor(r.status/100)+'xx']
     .some(value => String(value ?? '').toLowerCase().includes(q))).slice(0,50);
   $('recentCount').textContent = rows.length;
-  table('requests',rows.map(r => row(time(r.ts),requestId(r),r.model,backendBadge(r.backend),r.label || r.account?.slice(0,8),r.sticky,httpStatus(r),latency(r.duration_ms))),
+  table('requests',rows.map(r => row(time(r.ts),requestId(r),r.model,backendBadge(r.backend),r.label || r.account?.slice(0,8),
+    r.sticky === 'web_search' ? el('span','web_search','pill gemini mono') : cacheKey(r.sticky),httpStatus(r),latency(r.duration_ms))),
     q ? 'No matching requests.' : 'Requests will appear here when a client uses the pool.');
 }
 $('requestFilter').oninput = renderRequests;
@@ -654,11 +754,14 @@ function chart(data, label) {
   const {buckets, totals} = data;
   const strip = $('strip'), tip = $('tip');
   const counts = buckets.map(b => events.reduce((sum,[key]) => sum + (b.events[key] || 0),0));
-  const max = Math.max(0,...counts);
-  $('scale').textContent = max ? `Peak ${number(max)} / ${data.bucket} · UTC` : 'No upstream events · UTC';
+  const showEvents = $('showEvents').getAttribute('aria-pressed') === 'true';
+  const max = Math.max(0,...(showEvents ? counts : buckets.map(b => b.requests)));
+  const metric = showEvents ? 'upstream events' : 'requests';
+  strip.setAttribute('aria-label',`${metric}, use arrow keys to inspect UTC buckets`);
+  $('scale').textContent = max ? `Peak ${number(max)} / ${data.bucket} · UTC` : `No ${metric} · UTC`;
   $('first').textContent = label(data.from_ms);
   $('last').textContent = label(data.to_ms);
-  $('legend').replaceChildren(...events.map(([key,name,color]) => {
+  $('legend').replaceChildren(...(showEvents ? events : []).map(([key,name,color]) => {
     const item = el('span'), swatch = el('i');
     swatch.style.background = color;
     item.append(swatch,`${name}  ${number(totals.events[key] || 0)}`);
@@ -671,6 +774,7 @@ function chart(data, label) {
     if (!bucket) return;
     index = i;
     const lines = [`${label(bucket.start_ms)} UTC · ${counts[i]} events`,`${number(bucket.requests)} requests · ${number(bucket.sessions)} sessions`];
+    lines.push(`${number(bucket.input_tokens)} tokens in · ${number(bucket.output_tokens)} tokens out`);
     for (const [key,name] of events) if (bucket.events[key]) lines.push(`${name}: ${number(bucket.events[key])}`);
     tip.textContent = lines.join('\n');
     tip.hidden = false;
@@ -679,13 +783,16 @@ function chart(data, label) {
   }
   strip.replaceChildren(...buckets.map((b,i) => {
     const col = el('div',null,'bucket');
-    for (const [key,,color] of events) {
-      if (!b.events[key]) continue;
+    function segment(value,color) {
+      if (!value) return;
       const bar = el('i');
-      bar.style.height = 100 * b.events[key] / max + '%';
+      bar.style.height = 100 * value / max + '%';
       bar.style.background = color;
       col.append(bar);
     }
+    if (showEvents) {
+      for (const [key,,color] of events) segment(b.events[key],color);
+    } else segment(b.requests,'var(--accent)');
     col.onpointerenter = () => show(i);
     return col;
   }));
@@ -712,14 +819,25 @@ async function loadStats() {
       ['Peak concurrent',t.peak_concurrency],['Mean concurrent',mean(t)],['In flight now',data.live_inflight]]);
     const label = ms => utc(ms).slice(0,bucket === 'day' ? 10 : 16);
     chart(data,label);
+    for (const mode of $('chartMode').children) mode.onclick = () => {
+      for (const option of $('chartMode').children) option.setAttribute('aria-pressed',option === mode);
+      chart(data,label);
+    };
     $('dimension').textContent = {total:'Time · UTC',model:'Model',account:'Account'}[by];
     function statsRow(name,v) {
       const o = v.outcomes;
       const failed = (o.failed || 0) + (o.incomplete || 0) + (o.truncated || 0);
       return row(name,v.requests,v.sessions,v.input_tokens,v.output_tokens,v.peak_concurrency,mean(v),failed,...events.map(([k]) => v.events[k] || 0));
     }
-    const rows = by === 'total' ? data.buckets.slice().reverse().map(b => statsRow(label(b.start_ms),b)) : data.series.map(s => statsRow(s.label,s.totals));
-    table('statsTable',[statsRow(el('strong','Total'),t),...rows]);
+    function breakdown() {
+      const visible = v => !$('hideEmpty').checked || v.requests > 0;
+      const rows = by === 'total'
+        ? data.buckets.filter(visible).reverse().map(b => statsRow(label(b.start_ms),b))
+        : data.series.filter(s => visible(s.totals)).map(s => statsRow(s.label,s.totals));
+      table('statsTable',[statsRow(el('strong','Total'),t),...rows]);
+    }
+    $('hideEmpty').onchange = breakdown;
+    breakdown();
     message('statsError','');
   } catch (e) { if (e.name !== 'AbortError') message('statsError',e.message); }
 }
@@ -729,6 +847,7 @@ $('statsForm').onsubmit = e => { e.preventDefault(); loadStats(); };
 let usageQuery;
 $('usageMissingKey').onchange = e => { $('usageKey').disabled = e.target.checked; };
 $('usageForm').onsubmit = e => { e.preventDefault(); queryUsage(); };
+for (const field of $('usageForm').querySelectorAll('[name=group]')) field.onchange = queryUsage;
 function queryUsage() {
   const params = new URLSearchParams();
   for (const [id,key] of [['usageFrom','from_ms'],['usageTo','to_ms']]) {
@@ -738,16 +857,19 @@ function queryUsage() {
   if ($('usageAccount').value) params.set('account_id',$('usageAccount').value);
   if ($('usageMissingKey').checked) params.set('missing_key','true');
   else if ($('usageKey').value) params.set('cache_key',$('usageKey').value);
-  params.set('group_by',new FormData($('usageForm')).getAll('group').join(','));
+  const dimensions = new FormData($('usageForm')).getAll('group');
+  params.set('group_by',dimensions.join(','));
+  const header = $('usageGroups').tHead.rows[0];
+  for (const [i,key] of ['model','account_id','cache_key'].entries()) header.cells[i].hidden = !dimensions.includes(key);
   usageQuery?.controller.abort();
-  usageQuery = {params,controller:new AbortController()};
+  usageQuery = {params,dimensions,controller:new AbortController()};
   $('usageTotals').replaceChildren();
   $('usageCount').textContent = '';
   message('usageError','');
   usagePage(true,0); usagePage(false,0);
 }
 async function usagePage(groups,offset) {
-  const {params,controller} = usageQuery;
+  const {params,dimensions,controller} = usageQuery;
   const id = groups ? 'usageGroups' : 'usageDetails';
   const more = $(groups ? 'usageMoreGroups' : 'usageMore');
   const path = groups ? 'usage' : 'usage/requests';
@@ -764,8 +886,10 @@ async function usagePage(groups,offset) {
       $('usageCount').textContent = number(t.requests);
       metrics('usageTotals',[['Attempts',t.requests],['Measured',t.measured_requests],['Unknown',t.unknown_requests,'warn'],['Input tokens',t.input_tokens],['Output tokens',t.output_tokens]]);
     }
-    const rows = groups ? data.groups.map(r => row(r.model ?? 'All',r.account_label ?? r.account_id ?? 'All',r.cache_key,r.requests,r.unknown_requests,r.input_tokens,r.output_tokens))
-      : data.requests.map(r => row(utc(r.ts),requestId(r),r.model,r.account_label,r.cache_key,httpStatus(r),latency(r.duration_ms),
+    const rows = groups ? data.groups.map(r => {
+      const values = {model:r.model,account_id:r.account_label ?? r.account_id,cache_key:cacheKey(r.cache_key)};
+      return row(...dimensions.map(key => values[key]),r.requests,r.unknown_requests,r.input_tokens,r.output_tokens);
+    }) : data.requests.map(r => row(utc(r.ts),requestId(r),r.model,r.account_label,cacheKey(r.cache_key),httpStatus(r),latency(r.duration_ms),
           el('span',number(r.input_tokens),'num'),el('span',number(r.output_tokens),'num')));
     table(id,rows,'No usage matches this query.',offset > 0);
     more.hidden = rows.length < limit || (groups && !params.get('group_by'));
