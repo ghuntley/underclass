@@ -22,7 +22,7 @@ hyper-rustls = { version = "0.27.9", default-features = false, features = ["aws-
 hyper-util = { version = "0.1.20", features = ["client-legacy", "http2", "tokio"] }
 httpdate = "1.0.3"
 json_comments = "0.2.2"
-lru = "0.18"
+lru = "0.19"
 rand = "0.10"
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 reqwest = { version = "0.13.5", features = ["blocking", "form", "json", "stream"] }
